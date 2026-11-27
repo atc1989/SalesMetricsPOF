@@ -1,107 +1,100 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { rebuildInventoryMovementDaily } from "@/lib/rebuildInventoryMovementDaily";
-
-type JsonObject = Record<string, unknown>;
+import {
+  buildDirectInsertPayload,
+  normalizeDailySalesPayload,
+  validatePaymentAmounts,
+  type JsonObject,
+} from "@/lib/dailySalesPayload";
 
 export const dynamic = "force-dynamic";
-const RETRYABLE_RPC_CODES = new Set(["PGRST202", "42883"]);
 
-function isObject(value: unknown): value is JsonObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function readId(value: unknown) {
+  const id = typeof value === "string" ? Number(value) : value;
+  return typeof id === "number" && Number.isInteger(id) && id > 0 ? id : null;
 }
 
-function readString(body: JsonObject, keys: string[]) {
-  for (const key of keys) {
-    const value = body[key];
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
+// Load one sale line for the Encoder's edit mode.
+export async function GET(request: NextRequest) {
+  const id = readId(request.nextUrl.searchParams.get("id"));
+
+  if (!id) {
+    return NextResponse.json({ success: false, message: "Missing or invalid id." }, { status: 400 });
   }
 
-  return "";
+  const { data, error } = await getSupabaseAdminClient()
+    .from("daily_sales")
+    .select("*")
+    .eq("daily_sales_id", id)
+    .maybeSingle();
+
+  if (error) {
+    return NextResponse.json({ success: false, message: "Failed to load sale." }, { status: 500 });
+  }
+
+  if (!data) {
+    return NextResponse.json({ success: false, message: "Sale not found." }, { status: 404 });
+  }
+
+  return NextResponse.json({ success: true, row: data });
 }
 
+// Update one sale line. Only the columns the Encoder form owns are written;
+// the rest (third payment, GG Trans No.) keep their saved values.
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as unknown;
 
-  if (!isObject(body)) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json(
       { success: false, message: "Invalid payload. Expected a JSON object." },
       { status: 400 },
     );
   }
 
-  const supabase = getSupabaseAdminClient();
-  const pofNumber = readString(body, ["pofNumber", "pof_number"]);
-  const ggTransNo = readString(body, [
-    "ggTransNo",
-    "gg_trans_no",
-    "username",
-    "newGgTransNo",
-    "new_gg_trans_no",
-  ]);
+  const id = readId((body as JsonObject).daily_sales_id);
 
-  // If this fails with signature mismatch, confirm argument names in Supabase:
-  // select specific_name, parameter_name
-  // from information_schema.parameters
-  // where specific_schema = 'public' and specific_name like 'rpc_modify_daily_sales%';
-  const paramAttempts: JsonObject[] = [
-    { payload: body },
-    { p_payload: body },
-    { i_payload: body },
-  ];
-
-  if (pofNumber && ggTransNo) {
-    paramAttempts.push(
-      { pof_number: pofNumber, username: ggTransNo },
-      { p_pof_number: pofNumber, p_username: ggTransNo },
-      { i_pof_number: pofNumber, i_username: ggTransNo },
-      { pof_number: pofNumber, gg_trans_no: ggTransNo },
-      { p_pof_number: pofNumber, p_gg_trans_no: ggTransNo },
-      { i_pof_number: pofNumber, i_gg_trans_no: ggTransNo },
+  if (!id) {
+    return NextResponse.json(
+      { success: false, message: "Missing or invalid daily_sales_id." },
+      { status: 400 },
     );
   }
 
-  let data: unknown = null;
-  let rpcError: { code?: string; message: string; details?: string | null } | null = null;
+  const payload = normalizeDailySalesPayload(body as JsonObject);
+  const paymentValidationError = validatePaymentAmounts(payload);
 
-  for (const params of paramAttempts) {
-    const { data: attemptData, error } = await supabase.rpc("rpc_modify_daily_sales", params as never);
-
-    if (!error) {
-      data = attemptData;
-      rpcError = null;
-      break;
-    }
-
-    rpcError = error;
-
-    if (!RETRYABLE_RPC_CODES.has(error.code ?? "")) {
-      break;
-    }
+  if (paymentValidationError) {
+    return NextResponse.json({ success: false, message: paymentValidationError }, { status: 400 });
   }
 
-  if (rpcError) {
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("daily_sales")
+    .update(buildDirectInsertPayload(payload))
+    .eq("daily_sales_id", id)
+    .select("daily_sales_id")
+    .maybeSingle();
+
+  if (error) {
     return NextResponse.json(
       {
         success: false,
-        message: "Failed to modify daily sales entry",
-        error: {
-          code: rpcError.code ?? "SUPABASE_RPC_ERROR",
-          details: rpcError.message,
-        },
+        message: error.message || "Failed to save changes.",
+        error: { code: error.code, details: error.details },
       },
       { status: 500 },
     );
   }
 
-  const inventoryMovementRebuildWarning =
-    await rebuildInventoryMovementDaily(supabase);
+  if (!data) {
+    return NextResponse.json(
+      { success: false, message: "Sale not found. It may have been deleted." },
+      { status: 404 },
+    );
+  }
 
-  return NextResponse.json({
-    success: true,
-    data,
-    inventoryMovementRebuildWarning,
-  });
+  const inventoryMovementRebuildWarning = await rebuildInventoryMovementDaily(supabase);
+
+  return NextResponse.json({ success: true, data, inventoryMovementRebuildWarning });
 }

@@ -2,12 +2,14 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
-import { Ban, BadgeCheck, CheckCircle2, Edit2, Loader2, ShieldAlert, ShieldCheck, Wallet, WalletMinimal } from "lucide-react";
+import { Ban, BadgeCheck, CheckCircle2, Edit2, Loader2, ShieldAlert, ShieldCheck, Trash2, Wallet, WalletMinimal } from "lucide-react";
 import { notify } from "@/lib/notify";
 
 import { PcfApproveRejectModal } from "./PcfApproveRejectModal";
 import { PcfVoidModal } from "./PcfVoidModal";
+import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 import {
+  deletePcfTransaction,
   getPcfTransactionById,
   setPcfLiquidationState,
   updatePcfTransactionStatus,
@@ -133,6 +135,9 @@ export function ViewPcfPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isVoidModalOpen, setIsVoidModalOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [approveRejectModal, setApproveRejectModal] = useState({
     isOpen: false,
     action: "approve" as "approve" | "reject",
@@ -263,6 +268,19 @@ export function ViewPcfPage() {
     notify(Ban, "PCV marked as void");
   };
 
+  const handleConfirmDelete = async () => {
+    if (!transaction || isDeleting) return;
+    setDeleteError(null);
+    setIsDeleting(true);
+    const result = await deletePcfTransaction(transaction.id);
+    if (result.error) {
+      setIsDeleting(false);
+      setDeleteError(result.error);
+      return;
+    }
+    router.push("/pcf");
+  };
+
   if (isLoading) {
     return (
       <div className="space-y-6">
@@ -367,6 +385,18 @@ export function ViewPcfPage() {
               Void
             </Button>
           )}
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              setDeleteError(null);
+              setIsDeleteOpen(true);
+            }}
+            disabled={isUpdating}
+          >
+            <Trash2 data-icon="inline-start" />
+            Delete
+          </Button>
         </div>
       </div>
 
@@ -498,6 +528,24 @@ export function ViewPcfPage() {
         payee={getDisplayValue(transaction.payee)}
         amount={Number(transaction.amount_out || transaction.amount_in || 0)}
       />
+
+      <ConfirmDeleteDialog
+        isOpen={isDeleteOpen}
+        title="Delete PCV"
+        isDeleting={isDeleting}
+        error={deleteError}
+        onClose={() => setIsDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
+      >
+        <div className="font-medium">{getDisplayValue(transaction.pcv_number)}</div>
+        <div className="text-muted-foreground">
+          {getDisplayValue(transaction.payee)} · ₱
+          {Number(transaction.amount_out || transaction.amount_in || 0).toLocaleString("en-PH", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}
+        </div>
+      </ConfirmDeleteDialog>
 
       <PcfApproveRejectModal
         isOpen={approveRejectModal.isOpen}

@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase/client";
 import type { PostgrestError } from "@supabase/supabase-js";
+import { deleteBudgetAttachments, listBudgetAttachments } from "./budgetAttachments.service";
 import type {
   Budget,
   BudgetBreakdown,
@@ -754,4 +755,25 @@ export async function updateBudgetStatus(id: string, status: BudgetStatus, rejec
   }
 
   return { data: data as Budget, error: null as string | null };
+}
+
+export async function deleteBudget(id: string) {
+  const attachments = await listBudgetAttachments(id);
+  if (attachments.error) {
+    return { error: attachments.error };
+  }
+
+  // Bill first: line items and attachment rows cascade. If this fails, nothing was removed.
+  const { data, error } = await supabase.from("bills").delete().eq("id", id).select("id");
+
+  // A delete blocked by RLS returns no rows and no error, so check the count.
+  if (error || !data?.length) {
+    return { error: error?.message || "Failed to delete bill." };
+  }
+
+  // The cascade does not reach the storage bucket; remove the files by hand.
+  const files = await deleteBudgetAttachments(attachments.data);
+  return {
+    error: files.error ? `Bill deleted, but its attachment files were not removed: ${files.error}` : null
+  };
 }

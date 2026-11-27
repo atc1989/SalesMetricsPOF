@@ -8,13 +8,15 @@ import {
   FileDown,
   Loader2,
   Printer,
+  Trash2,
 } from "lucide-react";
 
 import { VoidBudgetModal } from "./VoidBudgetModal";
 import { ApproveRejectModal } from "./ApproveRejectModal";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { getUserDisplayName } from "@/lib/auth/userDisplayName";
-import { getBudgetById, updateBudgetStatus } from "@/services/budget.service";
+import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
+import { deleteBudget, getBudgetById, updateBudgetStatus } from "@/services/budget.service";
 import type { BudgetDetails } from "@/types/billing";
 import { buildReceiptHtml as buildPrintReceiptHtml } from "@/print/receiptTemplate";
 import { printReceipt } from "@/print/printReceipt";
@@ -177,6 +179,9 @@ export function ViewBudgetPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isVoidModalOpen, setIsVoidModalOpen] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [approveRejectModal, setApproveRejectModal] = useState({
     isOpen: false,
     action: "approve" as "approve" | "reject",
@@ -354,6 +359,19 @@ export function ViewBudgetPage() {
     setApproveRejectModal({ isOpen: false, action: "approve" });
   };
 
+  const handleConfirmDelete = async () => {
+    if (!budget || isDeleting) return;
+    setDeleteError(null);
+    setIsDeleting(true);
+    const result = await deleteBudget(budget.id);
+    if (result.error) {
+      setIsDeleting(false);
+      setDeleteError(result.error);
+      return;
+    }
+    router.push("/budget");
+  };
+
   const handleConfirmVoid = async (_reason: string) => {
     if (!budget || isUpdatingStatus) return;
     setActionError(null);
@@ -499,6 +517,17 @@ export function ViewBudgetPage() {
           <Button variant="outline" size="sm" disabled={!canEditBill} onClick={handleEdit}>
             <Edit2 data-icon="inline-start" />
             Edit
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={() => {
+              setDeleteError(null);
+              setIsDeleteOpen(true);
+            }}
+          >
+            <Trash2 data-icon="inline-start" />
+            Delete
           </Button>
         </div>
       </div>
@@ -730,6 +759,24 @@ export function ViewBudgetPage() {
         budgetVendor={vendor.name}
         budgetAmount={resolvedTotalAmount}
       />
+
+      <ConfirmDeleteDialog
+        isOpen={isDeleteOpen}
+        title="Delete bill"
+        isDeleting={isDeleting}
+        error={deleteError}
+        onClose={() => setIsDeleteOpen(false)}
+        onConfirm={handleConfirmDelete}
+      >
+        <div className="font-medium">{budget.reference_no}</div>
+        <div className="text-muted-foreground">
+          {vendor.name} · {formatPeso(resolvedTotalAmount)}
+        </div>
+        <p className="mt-2 text-muted-foreground">
+          Its line items and attachments are deleted too.
+          {budget.status === "paid" ? " This bill is paid: it will no longer appear in the Balance Report." : ""}
+        </p>
+      </ConfirmDeleteDialog>
 
       <ApproveRejectModal
         isOpen={approveRejectModal.isOpen}

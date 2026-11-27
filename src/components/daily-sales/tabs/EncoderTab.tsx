@@ -31,6 +31,7 @@ import {
   type SkuCatalog,
 } from '@/lib/dailySalesPackages';
 import { useSkuCatalog } from '@/lib/useSkuPricing';
+import { formToSalePayload, saleRowToForm } from '@/lib/dailySalesEdit';
 import { formatPaymentMode } from '@/lib/dailySalesDisplay';
 import type {
   EncoderBagTypeOption,
@@ -358,7 +359,19 @@ type NumericField =
   | 'toFollowBlpk'
   | 'salesTwo';
 
-export function EncoderTab() {
+type EncoderTabProps = {
+  /** daily_sales_id of a saved line to edit; omit to encode a new sale. */
+  editId?: string | null;
+  /** Called after an edit is saved or cancelled. */
+  onEditDone?: () => void;
+};
+
+export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) {
+  const isEditing = Boolean(editId);
+  const [isEditLoading, setIsEditLoading] = useState(isEditing);
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
+  // Saved fulfilment date of the line being edited; kept as-is on save.
+  const [editFulfilmentDate, setEditFulfilmentDate] = useState<string | undefined>(undefined);
   const [form, setForm] = useState<EncoderFormModel>(() => applyComputedFields(buildInitialForm(), initialManualOverrides));
   const [manualOverrides, setManualOverrides] = useState<ManualOverrides>(initialManualOverrides);
   const [isPofManuallyEdited, setIsPofManuallyEdited] = useState(false);
@@ -369,7 +382,7 @@ export function EncoderTab() {
   const [paymentModeTwoError, setPaymentModeTwoError] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const isZeroDiscountPackage = form.packageType.startsWith('OLD_');
-  const { catalog } = useSkuCatalog();
+  const { catalog, loaded: isCatalogLoaded } = useSkuCatalog();
   const isBundledPackage = hasBundledPackageBlisters(form.packageType, catalog);
   const packageOptions = getEncoderPackageOptions(catalog, form.packageType);
   // SKU Management can set discounts that aren't in the preset list; show them instead of a blank select.
@@ -391,7 +404,60 @@ export function EncoderTab() {
     setPaymentModeTwoError('');
   };
 
+  // Edit mode: load the saved line once the SKU catalog is in, so we can tell which
+  // saved values were typed by hand (they differ from what the pricing rules give).
   useEffect(() => {
+    if (!editId || !isCatalogLoaded) return;
+    let isCancelled = false;
+
+    const loadSale = async () => {
+      try {
+        const response = await fetch(`/api/daily-sales/modify?id=${encodeURIComponent(editId)}`);
+        const payload = (await response.json()) as {
+          success?: boolean;
+          message?: string;
+          row?: Record<string, unknown>;
+        };
+
+        if (!response.ok || !payload.success || !payload.row) {
+          throw new Error(payload.message ?? 'Failed to load sale.');
+        }
+        if (isCancelled) return;
+
+        const saved = saleRowToForm(payload.row, buildInitialForm(catalog));
+        const computed = applyComputedFields(saved, initialManualOverrides, catalog);
+        const overrides = { ...initialManualOverrides };
+        for (const key of Object.keys(overrides) as ManualOverrideKey[]) {
+          overrides[key] = saved[key] !== computed[key];
+        }
+
+        // Show exactly what was saved; nothing is re-priced until the user changes a field.
+        setForm(saved);
+        setManualOverrides(overrides);
+        setIsPofManuallyEdited(true);
+        setEditFulfilmentDate(
+          typeof payload.row.fullfilment_date === 'string' ? payload.row.fullfilment_date : undefined,
+        );
+      } catch (error) {
+        if (!isCancelled) {
+          setEditLoadError(error instanceof Error ? error.message : 'Failed to load sale.');
+        }
+      } finally {
+        if (!isCancelled) setIsEditLoading(false);
+      }
+    };
+
+    void loadSale();
+
+    return () => {
+      isCancelled = true;
+    };
+    // The catalog is stable once loaded; re-running on its identity would discard the user's edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId, isCatalogLoaded]);
+
+  useEffect(() => {
+    if (editId) return; // an edited line keeps its POF number
     let isCancelled = false;
 
     const syncInitialPof = async () => {
@@ -412,13 +478,14 @@ export function EncoderTab() {
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [editId]);
 
   // Re-price the current form once SKU Management prices arrive (initial render used code defaults).
   const [formPricing, setFormPricing] = useState(catalog);
   if (formPricing !== catalog) {
     setFormPricing(catalog);
-    setForm((prev) =>
+    // An edited line keeps its saved prices.
+    if (!isEditing) setForm((prev) =>
       applyComputedFields(
         {
           ...applyMemberPackageRules(prev, prev.memberType, prev.packageType, catalog),
@@ -538,44 +605,30 @@ export function EncoderTab() {
     event.preventDefault();
     setSubmitError(null);
 
-    const payload = {
-      event_name: form.event,
-      trans_date: form.date,
-      pof_number: form.pofNumber,
-      member_name: form.name,
-      username: form.username,
-      is_new_member: form.newMember === '1',
-      member_type: form.memberType,
-      package_type: form.packageType,
-      original_price: form.originalPrice,
-      quantity: form.quantity,
-      is_to_blister: form.isToBlister === '1',
-      blister_count: form.blisterCount,
-      discount: form.discount,
-      price_after_discount: form.price,
-      one_time_discount: form.oneTimeDiscount,
-      bottle_count: form.noOfBottles,
-      released_count: form.released,
-      released_blpk_count: form.releasedBlpk,
-      to_follow_count: form.toFollow,
-      to_follow_blpk_count: form.toFollowBlpk,
-      sales: form.sales,
-      mode_of_payment: form.paymentMode === 'N/A' ? null : form.paymentMode,
-      payment_type: form.paymentType === 'N/A' ? null : form.paymentType,
-      reference_number: form.referenceNo === 'N/A' ? null : form.referenceNo,
-      sales_two: form.salesTwo,
-      mode_of_payment_two: form.paymentModeTwo === 'N/A' ? null : form.paymentModeTwo,
-      payment_type_two: form.paymentTypeTwo === 'N/A' ? null : form.paymentTypeTwo,
-      reference_number_two: form.referenceNoTwo === 'N/A' ? null : form.referenceNoTwo,
-      remarks: form.remarks,
-      received_by: form.receivedBy,
-      collected_by: form.collectedBy,
-      fullfilment_date: form.date,
-      bag_type: form.bagType === 'N/A' ? null : form.bagType,
-      bag_quantity: form.bagType === 'N/A' ? 0 : form.bagQuantity,
-      marketing_tool: form.marketingTool === 'N/A' ? null : form.marketingTool,
-      marketing_quantity: form.marketingTool === 'N/A' ? 0 : form.marketingQuantity,
-    };
+    if (editId) {
+      try {
+        const response = await fetch('/api/daily-sales/modify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...formToSalePayload(form, editFulfilmentDate ?? form.date),
+            daily_sales_id: editId,
+          }),
+        });
+        const data = (await response.json()) as { success?: boolean; message?: string };
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.message ?? 'Failed to save changes.');
+        }
+
+        onEditDone?.();
+      } catch (error) {
+        setSubmitError(error instanceof Error ? error.message : 'Failed to save changes.');
+      }
+      return;
+    }
+
+    const payload = formToSalePayload(form);
 
     try {
       const response = await fetch('/api/daily-sales/add', {
@@ -716,12 +769,27 @@ export function EncoderTab() {
       <section id="encoder" className="mt-4">
         <Card>
           <CardHeader>
-            <CardTitle className="text-lg">Encoder</CardTitle>
-            <CardDescription>Capture a new sale or member entry.</CardDescription>
+            <CardTitle className="text-lg">{isEditing ? `Editing POF ${form.pofNumber}` : 'Encoder'}</CardTitle>
+            <CardDescription>
+              {isEditing
+                ? 'Correct this saved sale line. Other lines on the same POF are not changed.'
+                : 'Capture a new sale or member entry.'}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {submitError ? (
               <p className="mb-3 text-sm text-destructive">{submitError}</p>
+            ) : null}
+            {isEditing && isEditLoading ? (
+              <p className="mb-3 text-sm text-muted-foreground">Loading sale...</p>
+            ) : null}
+            {editLoadError ? (
+              <div className="mb-3 flex items-center gap-3">
+                <p className="text-sm text-destructive">{editLoadError}</p>
+                <Button type="button" variant="outline" size="sm" onClick={onEditDone}>
+                  Back to Dashboard
+                </Button>
+              </div>
             ) : null}
             <form id="salesForm" onSubmit={onSubmit} onReset={onReset}>
             <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
@@ -1261,10 +1329,23 @@ export function EncoderTab() {
             <Separator className="my-10" />
 
             <div className="flex flex-wrap justify-end gap-2">
-              <Button type="reset" variant="outline">
-                Clear Form
-              </Button>
-              <Button type="submit">Save Entry</Button>
+              {isEditing ? (
+                <>
+                  <Button type="button" variant="outline" onClick={onEditDone}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isEditLoading || editLoadError !== null}>
+                    Save changes
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button type="reset" variant="outline">
+                    Clear Form
+                  </Button>
+                  <Button type="submit">Save Entry</Button>
+                </>
+              )}
             </div>
           </form>
           </CardContent>

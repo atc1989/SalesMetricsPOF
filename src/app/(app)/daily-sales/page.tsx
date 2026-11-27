@@ -23,6 +23,8 @@ const TAB_ITEMS = [
 
 export default function DailySalesPage() {
   const [activeTab, setActiveTab] = useState<(typeof TAB_ITEMS)[number]["id"]>("dashboard");
+  // Sale line being edited in the Encoder tab; cleared when the user leaves that tab.
+  const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
 
   return (
     <div className="min-w-0 space-y-6">
@@ -33,7 +35,13 @@ export default function DailySalesPage() {
         </p>
       </div>
 
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)}>
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => {
+          setEditingSaleId(null);
+          setActiveTab(value as typeof activeTab);
+        }}
+      >
         <TabsList className="flex flex-wrap">
           {TAB_ITEMS.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id}>
@@ -43,10 +51,26 @@ export default function DailySalesPage() {
         </TabsList>
 
         <TabsContent value="dashboard" className="mt-6">
-          {activeTab === "dashboard" && <DashboardTab />}
+          {activeTab === "dashboard" && (
+            <DashboardTab
+              onEditSale={(id) => {
+                setEditingSaleId(id);
+                setActiveTab("encoder");
+              }}
+            />
+          )}
         </TabsContent>
         <TabsContent value="encoder" className="mt-6">
-          {activeTab === "encoder" && <EncoderTab />}
+          {activeTab === "encoder" && (
+            <EncoderTab
+              key={editingSaleId ?? "new"}
+              editId={editingSaleId}
+              onEditDone={() => {
+                setEditingSaleId(null);
+                setActiveTab("dashboard");
+              }}
+            />
+          )}
         </TabsContent>
         <TabsContent value="reports" className="mt-6">
           {activeTab === "reports" && <ReportsTab />}

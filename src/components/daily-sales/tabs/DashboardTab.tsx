@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Pencil, Search } from "lucide-react";
 
+import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
+
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -91,7 +93,7 @@ const sortRecentSalesAscending = (input: RecentSale[]) =>
       left.memberName.localeCompare(right.memberName),
   );
 
-export function DashboardTab() {
+export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: string) => void }) {
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [pendingFromDate, setPendingFromDate] = useState(today);
   const [pendingToDate, setPendingToDate] = useState(today);
@@ -153,6 +155,45 @@ export function DashboardTab() {
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>("ALL");
+
+  // Delete one sale line. Reloading (not filtering local rows) keeps the server totals right.
+  const [reloadKey, setReloadKey] = useState(0);
+  const [deleteRow, setDeleteRow] = useState<RecentSale | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const confirmDelete = async () => {
+    if (!deleteRow) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+
+    try {
+      const response = await fetch("/api/daily-sales/remove-pof", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dailySalesIds: [deleteRow.id] }),
+      });
+      const payload = (await response.json()) as {
+        success?: boolean;
+        message?: string;
+        deletedCount?: number;
+      };
+
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message ?? "Failed to delete sale.");
+      }
+      if (!payload.deletedCount) {
+        throw new Error("This sale was already deleted. Refresh the list.");
+      }
+
+      setDeleteRow(null);
+      setReloadKey((key) => key + 1);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Failed to delete sale.");
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -230,7 +271,7 @@ export function DashboardTab() {
     return () => {
       controller.abort();
     };
-  }, [fromDate, toDate, paymentMode]);
+  }, [fromDate, toDate, paymentMode, reloadKey]);
 
   const filteredRows = useMemo(() => {
     const search = searchQuery.trim().toLowerCase();
@@ -469,6 +510,9 @@ export function DashboardTab() {
                     <TableHead>Mode of Payment</TableHead>
                     <TableHead>Remarks</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead>
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -537,6 +581,27 @@ export function DashboardTab() {
                         )}
                       </TableCell>
                       <TableCell>{row.status}</TableCell>
+                      <TableCell>
+                        {/^\d+$/.test(row.id) ? (
+                          <div className="flex items-center gap-2">
+                            {onEditSale ? (
+                              <Button size="sm" variant="secondary" onClick={() => onEditSale(row.id)}>
+                                Edit
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleteRow(row);
+                              }}
+                            >
+                              Delete
+                            </Button>
+                          </div>
+                        ) : null}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -545,6 +610,23 @@ export function DashboardTab() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDeleteDialog
+        isOpen={deleteRow !== null}
+        title="Delete sale"
+        isDeleting={isDeleting}
+        error={deleteError}
+        onClose={() => setDeleteRow(null)}
+        onConfirm={() => void confirmDelete()}
+      >
+        <div className="font-medium">POF {deleteRow?.pofNumber}</div>
+        <div className="text-muted-foreground">
+          {deleteRow?.memberName} · {deleteRow?.packageType} · PHP {deleteRow?.sales.toLocaleString()}
+        </div>
+        <p className="mt-2 text-muted-foreground">
+          Only this line is deleted. Other lines on the same POF stay.
+        </p>
+      </ConfirmDeleteDialog>
     </section>
   );
 }

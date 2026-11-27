@@ -237,6 +237,8 @@ export function ReportsTab() {
   const [isModifyModalOpen, setIsModifyModalOpen] = useState(false);
   const [isSavingGgTransNo, setIsSavingGgTransNo] = useState(false);
   const [selectedRemoveRow, setSelectedRemoveRow] = useState<ReportsSaleRow | null>(null);
+  // Lines of the POF ticked for deletion. All ticked by default; untick a line to keep it.
+  const [removeIds, setRemoveIds] = useState<number[]>([]);
   const [isRemoveModalOpen, setIsRemoveModalOpen] = useState(false);
   const [isRemovingRow, setIsRemovingRow] = useState(false);
 
@@ -598,6 +600,7 @@ export function ReportsTab() {
 
   const onOpenRemoveRow = (row: ReportsSaleRow) => {
     setSelectedRemoveRow(row);
+    setRemoveIds(row.dailySalesIds);
     setIsRemoveModalOpen(true);
   };
 
@@ -611,7 +614,7 @@ export function ReportsTab() {
   };
 
   const onConfirmRemoveRow = async () => {
-    if (!selectedRemoveRow) {
+    if (!selectedRemoveRow || removeIds.length === 0) {
       return;
     }
 
@@ -622,7 +625,7 @@ export function ReportsTab() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          dailySalesIds: selectedRemoveRow.dailySalesIds,
+          dailySalesIds: removeIds,
         }),
       });
 
@@ -632,12 +635,17 @@ export function ReportsTab() {
         throw new Error(firstPayload.message ?? 'Failed to delete row.');
       }
 
-      const deletedIds = new Set(selectedRemoveRow.dailySalesIds);
+      const deletedIds = new Set(removeIds);
+      const isWholePof = removeIds.length === selectedRemoveRow.dailySalesIds.length;
       setRawRows((prev) =>
         prev.filter((row) => !deletedIds.has(row.dailySalesId))
       );
       setIsRemoveModalOpen(false);
-      onRowAction(`Deleted ${selectedRemoveRow.pofNumber} from reports and Supabase.`);
+      onRowAction(
+        isWholePof
+          ? `Deleted ${selectedRemoveRow.pofNumber} from reports and Supabase.`
+          : `Deleted ${removeIds.length} line(s) of ${selectedRemoveRow.pofNumber}. The other lines were kept.`,
+      );
       setSelectedRemoveRow(null);
     } catch (error) {
       onRowAction(error instanceof Error ? error.message : 'Failed to delete row.');
@@ -900,7 +908,11 @@ export function ReportsTab() {
             <Button variant="secondary" onClick={onCloseRemoveModal} disabled={isRemovingRow}>
               Cancel
             </Button>
-            <Button variant="destructive" onClick={onConfirmRemoveRow} disabled={isRemovingRow}>
+            <Button
+              variant="destructive"
+              onClick={onConfirmRemoveRow}
+              disabled={isRemovingRow || removeIds.length === 0}
+            >
               {isRemovingRow ? 'Deleting...' : 'Delete permanently'}
             </Button>
           </>
@@ -910,8 +922,35 @@ export function ReportsTab() {
           <p className="text-sm font-medium text-foreground">
             Permanently delete POF <span className="text-red-600">{selectedRemoveRow?.pofNumber}</span>?
           </p>
+          {selectedRemoveRow && selectedRemoveRow.dailySalesIds.length > 1 ? (
+            <fieldset className="space-y-1">
+              <legend className="text-sm">This POF has several lines. Untick any line you want to keep.</legend>
+              {rawRows
+                .filter((line) => selectedRemoveRow.dailySalesIds.includes(line.dailySalesId))
+                .map((line) => (
+                  <label key={line.dailySalesId} className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={removeIds.includes(line.dailySalesId)}
+                      disabled={isRemovingRow}
+                      onChange={(event) =>
+                        setRemoveIds((prev) =>
+                          event.target.checked
+                            ? [...prev, line.dailySalesId]
+                            : prev.filter((id) => id !== line.dailySalesId),
+                        )
+                      }
+                    />
+                    <span className="flex-1">
+                      {line.packageType} × {line.quantity}
+                    </span>
+                    <span className="tabular-nums">{formatPeso(line.sales)}</span>
+                  </label>
+                ))}
+            </fieldset>
+          ) : null}
           <p>
-            This will delete the selected report row from Supabase. This action cannot be undone.
+            This will delete the ticked line(s) from Supabase. This action cannot be undone.
           </p>
         </div>
       </Modal>

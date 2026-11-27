@@ -509,3 +509,18 @@ export async function setPcfLiquidationState(id: string, isLiquidated: boolean) 
     error: null as string | null
   };
 }
+
+export async function deletePcfTransaction(id: string) {
+  const { data, error } = await supabase
+    .from("pcf_transactions")
+    .delete()
+    .eq("id", id)
+    .select("id");
+
+  // A delete blocked by RLS returns no rows and no error, so check the count.
+  if (error || !data?.length) {
+    return { error: error?.message || "Failed to delete petty cash transaction." };
+  }
+
+  return { error: null as string | null };
+}
