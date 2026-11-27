@@ -2,8 +2,9 @@
 
 import { formatPaymentMode } from "@/lib/dailySalesDisplay";
 
-type DailySalesPrintDetail = {
+export type DailySalesPrintDetail = {
   pof_number: string;
+  trans_date: string;
   member_name: string;
   username: string;
   package_type: string;
@@ -49,7 +50,7 @@ const REFERENCE_PAYMENT_MODES = new Set([
   "SBCOLLECT(ATC)",
 ]);
 
-const escapeHtml = (value: string) =>
+export const escapeHtml = (value: string) =>
   value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -89,7 +90,8 @@ function getPackageBottleLabel(packageType: string) {
   }
 }
 
-function renderPaymentRows(rows: DailySalesPrintDetail[]) {
+// Splits each row's sales across payment 1 / 2 / 3, grouped by mode + reference. Shared with the SOA print.
+export function collectPayments(rows: DailySalesPrintDetail[]) {
   const paymentMap = new Map<string, { mode: string; reference: string; amount: number }>();
 
   for (const row of rows) {
@@ -129,7 +131,11 @@ function renderPaymentRows(rows: DailySalesPrintDetail[]) {
     }
   }
 
-  return Array.from(paymentMap.values())
+  return Array.from(paymentMap.values());
+}
+
+function renderPaymentRows(rows: DailySalesPrintDetail[]) {
+  return collectPayments(rows)
     .map((entry) => {
       const type = formatPaymentMode(entry.mode);
 

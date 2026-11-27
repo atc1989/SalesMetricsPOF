@@ -14,7 +14,8 @@ import {
 import { Card } from '@/components/ui/card';
 import { Modal } from '@/components/ui/Modal';
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from '@/lib/dailySalesDisplay';
-import { buildPofPrintHtml } from '@/lib/print/buildPofPrintHtml';
+import { buildPofPrintHtml, type DailySalesPrintDetail } from '@/lib/print/buildPofPrintHtml';
+import { buildSoaPrintHtml, SOA_PRINT_STYLES } from '@/lib/print/buildSoaPrintHtml';
 import { openPrintWindow } from '@/lib/print/openPrintWindow';
 import type { RecentSale } from '@/types/dailySales';
 
@@ -559,63 +560,39 @@ export function ReportsTab() {
     }
   };
 
+  const fetchPrintRows = async (row: ReportsSaleRow) => {
+    const params = new URLSearchParams({
+      pofNumber: row.pofNumbers[0] ?? '',
+      username: row.ggTransNo,
+    });
+
+    const response = await fetch(`/api/daily-sales/get?${params.toString()}`);
+    const payload = (await response.json()) as {
+      success?: boolean;
+      message?: string;
+      data?: DailySalesPrintDetail[];
+    };
+
+    if (!response.ok || !payload.success || !payload.data?.length) {
+      throw new Error(payload.message ?? 'Failed to load print details.');
+    }
+
+    return payload.data;
+  };
+
   const onPrintRow = async (row: ReportsSaleRow) => {
     try {
-      const params = new URLSearchParams({
-        pofNumber: row.pofNumbers[0] ?? '',
-        username: row.ggTransNo,
-      });
-
-      const response = await fetch(`/api/daily-sales/get?${params.toString()}`);
-      const payload = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        data?: Array<{
-          pof_number: string;
-          member_name: string;
-          username: string;
-          package_type: string;
-          quantity: number;
-          original_price: number;
-          discount: number;
-          price_after_discount: number;
-          bottle_count: number;
-          blister_count: number;
-          one_time_discount: number;
-          released_count: number;
-          released_blpk_count: number;
-          to_follow_count: number;
-          to_follow_blpk_count: number;
-          sales: number;
-          mode_of_payment: string;
-          payment_type: string;
-          reference_number: string;
-          sales_two: number;
-          mode_of_payment_two: string;
-          payment_type_two: string;
-          reference_number_two: string;
-          sales_three: number;
-          mode_of_payment_three: string;
-          payment_type_three: string;
-          reference_number_three: string;
-          remarks: string;
-          received_by: string;
-          collected_by: string;
-          bag_type: string;
-          bag_quantity: number;
-          marketing_tool: string;
-          marketing_quantity: number;
-        }>;
-      };
-
-      if (!response.ok || !payload.success || !payload.data?.length) {
-        throw new Error(payload.message ?? 'Failed to load print details.');
-      }
-
-      const printHtml = buildPofPrintHtml(payload.data);
-      openPrintWindow('Package / Retail Order Form', printHtml);
+      openPrintWindow('Package / Retail Order Form', buildPofPrintHtml(await fetchPrintRows(row)));
     } catch (error) {
       onRowAction(error instanceof Error ? error.message : `Failed to print ${row.pofNumber}.`);
+    }
+  };
+
+  const onPrintSoaRow = async (row: ReportsSaleRow) => {
+    try {
+      openPrintWindow('Statement of Account', buildSoaPrintHtml(await fetchPrintRows(row)), SOA_PRINT_STYLES);
+    } catch (error) {
+      onRowAction(error instanceof Error ? error.message : `Failed to print SOA for ${row.pofNumber}.`);
     }
   };
 
@@ -865,6 +842,9 @@ export function ReportsTab() {
                         </Button>
                         <Button size="sm" variant="secondary" onClick={() => onPrintRow(row)}>
                           Print
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => onPrintSoaRow(row)}>
+                          SOA
                         </Button>
                         <Button size="sm" variant="destructive" onClick={() => onOpenRemoveRow(row)}>
                           Remove
