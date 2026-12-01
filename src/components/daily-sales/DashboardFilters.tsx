@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import type { PaymentMode } from '@/types/dailySales';
+import { formatPaymentMode } from '@/lib/dailySalesDisplay';
 
 type DashboardFiltersProps = {
   fromDate: string;
@@ -73,7 +74,7 @@ export default function DashboardFilters({
         >
           {paymentModes.map((mode) => (
             <option key={mode} value={mode}>
-              {mode}
+              {formatPaymentMode(mode)}
             </option>
           ))}
         </select>

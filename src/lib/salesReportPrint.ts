@@ -113,9 +113,9 @@ function tableIdForTitle(title: string) {
       return 'tblMayaIgi';
     case 'Maya(ATC)':
       return 'tblMayaAtc';
-    case 'SbCollect(IGI)':
+    case 'Maya Link(IGI)':
       return 'tblSbCollectIgi';
-    case 'SbCollect(ATC)':
+    case 'Maya Link(ATC)':
       return 'tblSbCollectAtc';
     case 'AR(CSA)':
       return 'tblArCsa';
