@@ -31,6 +31,14 @@ export type RecentSale = {
   paymentMode: Exclude<PaymentMode, 'ALL'>;
   status: SaleStatus;
   remarks?: string;
+  // One entry per payment on the sale line (slot 1-3), with its reference number.
+  payments?: RecentSalePayment[];
+};
+
+export type RecentSalePayment = {
+  slot: 1 | 2 | 3;
+  mode: string;
+  reference: string;
 };
 
 export type ReportRow = {
