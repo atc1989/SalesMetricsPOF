@@ -22,6 +22,8 @@ const paymentModes: PaymentMode[] = [
   'MAYA(ATC)',
   'SBCOLLECT(IGI)',
   'SBCOLLECT(ATC)',
+  'MAYALINK(IGI)',
+  'MAYALINK(ATC)',
   'EWALLET',
   'CHEQUE',
   'EPOINTS',

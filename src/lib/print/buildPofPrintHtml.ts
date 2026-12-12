@@ -48,6 +48,8 @@ const REFERENCE_PAYMENT_MODES = new Set([
   "MAYA(ATC)",
   "SBCOLLECT(IGI)",
   "SBCOLLECT(ATC)",
+  "MAYALINK(IGI)",
+  "MAYALINK(ATC)",
 ]);
 
 export const escapeHtml = (value: string) =>
