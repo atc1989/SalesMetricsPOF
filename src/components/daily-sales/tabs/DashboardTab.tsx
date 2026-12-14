@@ -45,7 +45,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from "@/lib/dailySalesDisplay";
-import type { PaymentMode, RecentSale } from "@/types/dailySales";
+import type { PaymentMode, RecentSale, RecentSalePayment } from "@/types/dailySales";
 
 const paymentModes: PaymentMode[] = [
   "ALL",
@@ -55,6 +55,8 @@ const paymentModes: PaymentMode[] = [
   "MAYA(ATC)",
   "SBCOLLECT(IGI)",
   "SBCOLLECT(ATC)",
+  "MAYALINK(IGI)",
+  "MAYALINK(ATC)",
   "EWALLET",
   "CHEQUE",
   "EPOINTS",
@@ -69,6 +71,8 @@ const validPaymentModes: Array<RecentSale["paymentMode"]> = [
   "MAYA(ATC)",
   "SBCOLLECT(IGI)",
   "SBCOLLECT(ATC)",
+  "MAYALINK(IGI)",
+  "MAYALINK(ATC)",
   "EWALLET",
   "CHEQUE",
   "EPOINTS",
@@ -93,6 +97,37 @@ const sortRecentSalesAscending = (input: RecentSale[]) =>
       left.memberName.localeCompare(right.memberName),
   );
 
+const hasMode = (mode: string | null) => Boolean(mode?.trim()) && mode?.trim().toUpperCase() !== "N/A";
+
+// Payments on a sale line: slot 1 always, slots 2 and 3 only when a mode was encoded for them.
+function toPayments(row: {
+  mode_of_payment: string | null;
+  reference_number: string | null;
+  mode_of_payment_two: string | null;
+  reference_number_two: string | null;
+  mode_of_payment_three: string | null;
+  reference_number_three: string | null;
+}): RecentSalePayment[] {
+  const payments: RecentSalePayment[] = [
+    { slot: 1, mode: row.mode_of_payment?.trim() || "CASH", reference: row.reference_number ?? "" },
+  ];
+  if (hasMode(row.mode_of_payment_two)) {
+    payments.push({ slot: 2, mode: row.mode_of_payment_two!.trim(), reference: row.reference_number_two ?? "" });
+  }
+  if (hasMode(row.mode_of_payment_three)) {
+    payments.push({ slot: 3, mode: row.mode_of_payment_three!.trim(), reference: row.reference_number_three ?? "" });
+  }
+  return payments;
+}
+
+const formatReferences = (row: RecentSale) =>
+  (row.payments ?? [])
+    .filter((payment) => payment.reference)
+    .map((payment) =>
+      (row.payments?.length ?? 0) > 1 ? `${formatPaymentMode(payment.mode)}: ${payment.reference}` : payment.reference,
+    )
+    .join(" / ");
+
 export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: string) => void }) {
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [pendingFromDate, setPendingFromDate] = useState(today);
@@ -106,6 +141,125 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
   const [editingRemarks, setEditingRemarks] = useState<{ id: string; value: string } | null>(null);
   const [isSavingRemarks, setIsSavingRemarks] = useState(false);
   const [remarksError, setRemarksError] = useState<string | null>(null);
+
+  // Inline bottles / payment reference edit: changes only that field of the sale line.
+  const [editingField, setEditingField] = useState<
+    { id: string; field: "bottles"; value: string } | { id: string; field: "reference"; slot: 1 | 2 | 3; value: string } | null
+  >(null);
+  const [isSavingField, setIsSavingField] = useState(false);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+
+  const startEditBottles = (row: RecentSale) => {
+    setFieldError(null);
+    setEditingField({ id: row.id, field: "bottles", value: String(row.bottles) });
+  };
+
+  const startEditReference = (row: RecentSale, payment: RecentSalePayment) => {
+    setFieldError(null);
+    setEditingField({ id: row.id, field: "reference", slot: payment.slot, value: payment.reference });
+  };
+
+  const saveField = async () => {
+    if (!editingField) return;
+    const edit = editingField;
+    setIsSavingField(true);
+    setFieldError(null);
+
+    try {
+      const response = await fetch("/api/daily-sales/modify-line", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dailySalesId: edit.id,
+          field: edit.field,
+          slot: edit.field === "reference" ? edit.slot : undefined,
+          value: edit.field === "bottles" ? edit.value.trim() : edit.value,
+        }),
+      });
+      const payload = (await response.json()) as {
+        success?: boolean;
+        message?: string;
+        row?: {
+          bottle_count: number | null;
+          reference_number: string | null;
+          reference_number_two: string | null;
+          reference_number_three: string | null;
+        };
+      };
+
+      if (!response.ok || !payload.success || !payload.row) {
+        throw new Error(payload.message ?? "Failed to save.");
+      }
+
+      const saved = payload.row;
+      const references = {
+        1: saved.reference_number,
+        2: saved.reference_number_two,
+        3: saved.reference_number_three,
+      };
+      setRows((prev) =>
+        prev.map((row) =>
+          row.id === edit.id
+            ? {
+                ...row,
+                bottles: Number(saved.bottle_count) || 0,
+                payments: row.payments?.map((payment) => ({
+                  ...payment,
+                  reference: references[payment.slot] ?? "",
+                })),
+              }
+            : row,
+        ),
+      );
+      setEditingField(null);
+    } catch (error) {
+      setFieldError(error instanceof Error ? error.message : "Failed to save.");
+    } finally {
+      setIsSavingField(false);
+    }
+  };
+
+  const fieldEditor = (label: string, numeric: boolean) =>
+    editingField ? (
+      <div className="flex min-w-40 flex-col gap-1.5">
+        <Input
+          autoFocus
+          aria-label={label}
+          type={numeric ? "number" : "text"}
+          min={numeric ? 0 : undefined}
+          step={numeric ? 1 : undefined}
+          maxLength={numeric ? undefined : 200}
+          value={editingField.value}
+          disabled={isSavingField}
+          onChange={(event) => setEditingField({ ...editingField, value: event.target.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") void saveField();
+            if (event.key === "Escape") setEditingField(null);
+          }}
+        />
+        <div className="flex gap-1.5">
+          <Button size="sm" onClick={() => void saveField()} disabled={isSavingField}>
+            {isSavingField ? "Saving..." : "Save"}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setEditingField(null)} disabled={isSavingField}>
+            Cancel
+          </Button>
+        </div>
+        {fieldError ? <span className="text-xs text-destructive">{fieldError}</span> : null}
+      </div>
+    ) : null;
+
+  const editButton = (label: string, onClick: () => void) => (
+    <button
+      type="button"
+      className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      <Pencil className="size-3.5" />
+    </button>
+  );
 
   const startEditRemarks = (row: RecentSale) => {
     setRemarksError(null);
@@ -224,6 +378,11 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
             blister_count: number;
             sales: number;
             mode_of_payment: string | null;
+            reference_number: string | null;
+            mode_of_payment_two: string | null;
+            reference_number_two: string | null;
+            mode_of_payment_three: string | null;
+            reference_number_three: string | null;
             remarks: string | null;
           }>;
           totals?: {
@@ -254,6 +413,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
           paymentMode: normalizePaymentMode(row.mode_of_payment),
           status: "Released",
           remarks: row.remarks ?? "",
+          payments: toPayments(row),
         }));
 
         setRows(mappedRows);
@@ -284,7 +444,8 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
           !row.memberName.toLowerCase().includes(search) &&
           !row.ggTransNo.toLowerCase().includes(search) &&
           !formatPaymentMode(row.paymentMode).toLowerCase().includes(search) &&
-          !(row.remarks ?? "").toLowerCase().includes(search)
+          !(row.remarks ?? "").toLowerCase().includes(search) &&
+          !formatReferences(row).toLowerCase().includes(search)
         ) {
           return false;
         }
@@ -321,6 +482,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
       "Blisters",
       "Sales",
       "Mode of Payment",
+      "Payment Reference",
       "Remarks",
       "Status",
     ];
@@ -338,6 +500,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
           row.blisters,
           row.sales,
           formatPaymentMode(row.paymentMode),
+          formatReferences(row),
           row.remarks ?? "",
           row.status,
         ]
@@ -508,6 +671,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
                     <TableHead className="text-right">Blisters</TableHead>
                     <TableHead className="text-right">Sales</TableHead>
                     <TableHead>Mode of Payment</TableHead>
+                    <TableHead>Payment Reference</TableHead>
                     <TableHead>Remarks</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>
@@ -523,12 +687,54 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
                       <TableCell>{row.memberName}</TableCell>
                       <TableCell>{row.zeroOne}</TableCell>
                       <TableCell>{row.packageType}</TableCell>
-                      <TableCell className="text-right tabular-nums">{row.bottles}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {editingField?.id === row.id && editingField.field === "bottles" ? (
+                          fieldEditor(`Bottles for POF ${row.pofNumber}`, true)
+                        ) : (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <span>{row.bottles}</span>
+                            {/^\d+$/.test(row.id)
+                              ? editButton(`Edit bottles for POF ${row.pofNumber}`, () => startEditBottles(row))
+                              : null}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">{row.blisters}</TableCell>
                       <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">
                         PHP {row.sales.toLocaleString()}
                       </TableCell>
                       <TableCell>{formatPaymentMode(row.paymentMode)}</TableCell>
+                      <TableCell className="text-sm">
+                        <div className="flex flex-col gap-1">
+                          {(row.payments ?? []).map((payment) =>
+                            editingField?.id === row.id &&
+                            editingField.field === "reference" &&
+                            editingField.slot === payment.slot ? (
+                              <div key={payment.slot}>
+                                {fieldEditor(
+                                  `${formatPaymentMode(payment.mode)} reference for POF ${row.pofNumber}`,
+                                  false,
+                                )}
+                              </div>
+                            ) : (
+                              <div key={payment.slot} className="flex items-start gap-1.5">
+                                <span className="flex-1 break-all">
+                                  {(row.payments?.length ?? 0) > 1 ? (
+                                    <span className="text-muted-foreground">{formatPaymentMode(payment.mode)}: </span>
+                                  ) : null}
+                                  {payment.reference || <span className="text-muted-foreground">—</span>}
+                                </span>
+                                {/^\d+$/.test(row.id)
+                                  ? editButton(
+                                      `Edit ${formatPaymentMode(payment.mode)} reference for POF ${row.pofNumber}`,
+                                      () => startEditReference(row, payment),
+                                    )
+                                  : null}
+                              </div>
+                            ),
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell className="max-w-64 whitespace-normal break-words text-sm">
                         {editingRemarks?.id === row.id ? (
                           <div className="flex min-w-56 flex-col gap-1.5">

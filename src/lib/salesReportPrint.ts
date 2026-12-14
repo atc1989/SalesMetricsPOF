@@ -117,6 +117,10 @@ function tableIdForTitle(title: string) {
       return 'tblSbCollectIgi';
     case 'SbCollect(ATC)':
       return 'tblSbCollectAtc';
+    case 'Maya Link(IGI)':
+      return 'tblMayaLinkIgi';
+    case 'Maya Link(ATC)':
+      return 'tblMayaLinkAtc';
     case 'AR(CSA)':
       return 'tblArCsa';
     case 'AR Leader Support':
@@ -138,10 +142,10 @@ const SALES_REPORT_PRINT_STYLES = `
   th, td { padding: 4px !important; border: 1px solid #000 !important; text-align: center !important; }
   .form-row { display: flex !important; justify-content: space-around !important; margin-bottom: 1px !important; line-height: 1 !important; }
   .form-header { justify-content: center !important; }
-  #tblPackage, #tblRetail, #tblCdPackage, #tblCdRetail, #tblMsPackage, #tblMsRetail, #tblCashOnHand, #tblPaymentBreakdown, #tblNewAccounts, #tblUpgrades, #tblEwallet, #tblBank, #tblMayaIgi, #tblMayaAtc, #tblSbCollectIgi, #tblSbCollectAtc, #tblArCsa, #tblArLeaderSupport, #tblCreditCard, #tblCheque, #tblEpoints { border-collapse: collapse !important; width: 100% !important; font-size: 12px !important; margin-bottom: 10px !important; }
-  #tblPackage th, #tblRetail th, #tblCdPackage th, #tblCdRetail th, #tblMsPackage th, #tblMsRetail th, #tblCashOnHand th, #tblPaymentBreakdown th, #tblNewAccounts th, #tblUpgrades th, #tblEwallet th, #tblBank th, #tblMayaIgi th, #tblMayaAtc th, #tblSbCollectIgi th, #tblSbCollectAtc th, #tblArCsa th, #tblArLeaderSupport th, #tblCreditCard th, #tblCheque th, #tblEpoints th,
-  #tblPackage td, #tblRetail td, #tblCdPackage td, #tblCdRetail td, #tblMsPackage td, #tblMsRetail td, #tblCashOnHand td, #tblPaymentBreakdown td, #tblNewAccounts td, #tblUpgrades td, #tblEwallet td, #tblBank td, #tblMayaIgi td, #tblMayaAtc td, #tblSbCollectIgi td, #tblSbCollectAtc td, #tblArCsa td, #tblArLeaderSupport td, #tblCreditCard td, #tblCheque td, #tblEpoints td { border: 1px solid #000 !important; padding: 6px 10px !important; text-align: left !important; }
-  #tblPackage th, #tblRetail th, #tblCdPackage th, #tblCdRetail th, #tblMsPackage th, #tblMsRetail th, #tblCashOnHand th, #tblPaymentBreakdown th, #tblNewAccounts th, #tblUpgrades th, #tblEwallet th, #tblBank th, #tblMayaIgi th, #tblMayaAtc th, #tblSbCollectIgi th, #tblSbCollectAtc th, #tblArCsa th, #tblArLeaderSupport th, #tblCreditCard th, #tblCheque th, #tblEpoints th { background-color: #f2f2f2 !important; }
+  #tblPackage, #tblRetail, #tblCdPackage, #tblCdRetail, #tblMsPackage, #tblMsRetail, #tblCashOnHand, #tblPaymentBreakdown, #tblNewAccounts, #tblUpgrades, #tblEwallet, #tblBank, #tblMayaIgi, #tblMayaAtc, #tblSbCollectIgi, #tblSbCollectAtc, #tblMayaLinkIgi, #tblMayaLinkAtc, #tblArCsa, #tblArLeaderSupport, #tblCreditCard, #tblCheque, #tblEpoints { border-collapse: collapse !important; width: 100% !important; font-size: 12px !important; margin-bottom: 10px !important; }
+  #tblPackage th, #tblRetail th, #tblCdPackage th, #tblCdRetail th, #tblMsPackage th, #tblMsRetail th, #tblCashOnHand th, #tblPaymentBreakdown th, #tblNewAccounts th, #tblUpgrades th, #tblEwallet th, #tblBank th, #tblMayaIgi th, #tblMayaAtc th, #tblSbCollectIgi th, #tblSbCollectAtc th, #tblMayaLinkIgi th, #tblMayaLinkAtc th, #tblArCsa th, #tblArLeaderSupport th, #tblCreditCard th, #tblCheque th, #tblEpoints th,
+  #tblPackage td, #tblRetail td, #tblCdPackage td, #tblCdRetail td, #tblMsPackage td, #tblMsRetail td, #tblCashOnHand td, #tblPaymentBreakdown td, #tblNewAccounts td, #tblUpgrades td, #tblEwallet td, #tblBank td, #tblMayaIgi td, #tblMayaAtc td, #tblSbCollectIgi td, #tblSbCollectAtc td, #tblMayaLinkIgi td, #tblMayaLinkAtc td, #tblArCsa td, #tblArLeaderSupport td, #tblCreditCard td, #tblCheque td, #tblEpoints td { border: 1px solid #000 !important; padding: 6px 10px !important; text-align: left !important; }
+  #tblPackage th, #tblRetail th, #tblCdPackage th, #tblCdRetail th, #tblMsPackage th, #tblMsRetail th, #tblCashOnHand th, #tblPaymentBreakdown th, #tblNewAccounts th, #tblUpgrades th, #tblEwallet th, #tblBank th, #tblMayaIgi th, #tblMayaAtc th, #tblSbCollectIgi th, #tblSbCollectAtc th, #tblMayaLinkIgi th, #tblMayaLinkAtc th, #tblArCsa th, #tblArLeaderSupport th, #tblCreditCard th, #tblCheque th, #tblEpoints th { background-color: #f2f2f2 !important; }
   .center { text-align: center !important; }
   .left { text-align: left !important; }
   .bold, .strong td { font-weight: bold !important; }

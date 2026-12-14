@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import type { PaymentMode } from '@/types/dailySales';
+import { formatPaymentMode } from '@/lib/dailySalesDisplay';
 
 type DashboardFiltersProps = {
   fromDate: string;
@@ -21,6 +22,8 @@ const paymentModes: PaymentMode[] = [
   'MAYA(ATC)',
   'SBCOLLECT(IGI)',
   'SBCOLLECT(ATC)',
+  'MAYALINK(IGI)',
+  'MAYALINK(ATC)',
   'EWALLET',
   'CHEQUE',
   'EPOINTS',
@@ -73,7 +76,7 @@ export default function DashboardFilters({
         >
           {paymentModes.map((mode) => (
             <option key={mode} value={mode}>
-              {mode}
+              {formatPaymentMode(mode)}
             </option>
           ))}
         </select>

@@ -55,6 +55,8 @@ const primaryPaymentModes: Exclude<EncoderPaymentModeOption, 'N/A'>[] = [
   'MAYA(ATC)',
   'SBCOLLECT(IGI)',
   'SBCOLLECT(ATC)',
+  'MAYALINK(IGI)',
+  'MAYALINK(ATC)',
   'EWALLET',
   'CHEQUE',
   'EPOINTS',

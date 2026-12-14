@@ -15,6 +15,11 @@ type DailySalesRow = {
   sales: number | string | null;
   mode_of_payment: string | null;
   payment_type: string | null;
+  reference_number: string | null;
+  mode_of_payment_two: string | null;
+  reference_number_two: string | null;
+  mode_of_payment_three: string | null;
+  reference_number_three: string | null;
   is_new_member: boolean | null;
   remarks: string | null;
 };
@@ -55,6 +60,11 @@ function normalizeRow(row: DailySalesRow) {
     sales: toNumber(row.sales),
     mode_of_payment: row.mode_of_payment,
     payment_type: row.payment_type,
+    reference_number: row.reference_number,
+    mode_of_payment_two: row.mode_of_payment_two,
+    reference_number_two: row.reference_number_two,
+    mode_of_payment_three: row.mode_of_payment_three,
+    reference_number_three: row.reference_number_three,
     is_new_member: toBoolean(row.is_new_member),
     remarks: row.remarks,
   };
@@ -76,7 +86,7 @@ export async function GET(request: NextRequest) {
   let query = supabase
     .from("daily_sales")
     .select(
-      "daily_sales_id,trans_date,pof_number,member_name,username,package_type,bottle_count,blister_count,sales,mode_of_payment,payment_type,is_new_member,remarks",
+      "daily_sales_id,trans_date,pof_number,member_name,username,package_type,bottle_count,blister_count,sales,mode_of_payment,payment_type,reference_number,mode_of_payment_two,reference_number_two,mode_of_payment_three,reference_number_three,is_new_member,remarks",
     )
     .gte("trans_date", dateFrom)
     .lte("trans_date", dateTo)

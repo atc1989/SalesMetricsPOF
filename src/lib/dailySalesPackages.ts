@@ -68,9 +68,9 @@ export const dailySalesPackageCatalog: Record<
     defaultIsToBlister: '0',
   },
   UGOLDPLATINUM: {
-    label: 'UGoldPlatinum (7 bottles)',
+    label: 'UGoldPlatinum (8 bottles)',
     originalPrice: 31500,
-    bottleCount: 7,
+    bottleCount: 8,
     bundledBlisterCount: 0,
     defaultIsToBlister: '0',
   },

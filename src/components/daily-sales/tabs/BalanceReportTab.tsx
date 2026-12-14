@@ -18,7 +18,7 @@ import {
 
 // Mirrors EncoderTab primaryPaymentModes
 const SALES_PAYMENT_MODES = [
-  'CASH', 'BANK', 'MAYA(IGI)', 'MAYA(ATC)', 'SBCOLLECT(IGI)', 'SBCOLLECT(ATC)',
+  'CASH', 'BANK', 'MAYA(IGI)', 'MAYA(ATC)', 'SBCOLLECT(IGI)', 'SBCOLLECT(ATC)', 'MAYALINK(IGI)', 'MAYALINK(ATC)',
   'EWALLET', 'CHEQUE', 'EPOINTS', 'CONSIGNMENT', 'AR(CSA)', 'AR(LEADERSUPPORT)',
 ] as const;
 
