@@ -658,7 +658,8 @@ export function DashboardTab({
                         return (
                           <TableRow
                             key={row.id}
-                            className={cn("group", lineIndex < group.lines.length - 1 && "border-0")}
+                            // No fade: the pinned cells tint instantly, so a fading row would lag behind them.
+                            className={cn("group transition-none", lineIndex < group.lines.length - 1 && "border-0")}
                           >
                             <TableCell className={cn(stickyCellClass, "left-0 pl-4")}>
                               {isFirst ? (

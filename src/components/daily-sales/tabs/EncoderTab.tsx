@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -364,8 +365,8 @@ type NumericField =
 type EncoderTabProps = {
   /** daily_sales_id of a saved line to edit; omit to encode a new sale. */
   editId?: string | null;
-  /** Called after an edit is saved or cancelled. */
-  onEditDone?: () => void;
+  /** Called after an edit is saved (true) or cancelled (false). */
+  onEditDone?: (saved: boolean) => void;
 };
 
 export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) {
@@ -623,7 +624,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
           throw new Error(data.message ?? 'Failed to save changes.');
         }
 
-        onEditDone?.();
+        onEditDone?.(true);
       } catch (error) {
         setSubmitError(error instanceof Error ? error.message : 'Failed to save changes.');
       }
@@ -771,6 +772,19 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
       <section id="encoder" className="mt-4">
         <Card>
           <CardHeader>
+            {isEditing ? (
+              // Same as Cancel at the bottom: a way out without scrolling the whole form.
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-ml-2.5 w-fit"
+                onClick={() => onEditDone?.(false)}
+              >
+                <ArrowLeft />
+                Back to Dashboard
+              </Button>
+            ) : null}
             <CardTitle className="text-lg">{isEditing ? `Editing POF ${form.pofNumber}` : 'Encoder'}</CardTitle>
             <CardDescription>
               {isEditing
@@ -788,7 +802,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
             {editLoadError ? (
               <div className="mb-3 flex items-center gap-3">
                 <p className="text-sm text-destructive">{editLoadError}</p>
-                <Button type="button" variant="outline" size="sm" onClick={onEditDone}>
+                <Button type="button" variant="outline" size="sm" onClick={() => onEditDone?.(false)}>
                   Back to Dashboard
                 </Button>
               </div>
@@ -1333,7 +1347,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
             <div className="flex flex-wrap justify-end gap-2">
               {isEditing ? (
                 <>
-                  <Button type="button" variant="outline" onClick={onEditDone}>
+                  <Button type="button" variant="outline" onClick={() => onEditDone?.(false)}>
                     Cancel
                   </Button>
                   <Button type="submit" disabled={isEditLoading || editLoadError !== null}>
