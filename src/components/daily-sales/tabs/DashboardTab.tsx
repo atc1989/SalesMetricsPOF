@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, CircleCheck, Clock, MoreHorizontal, Search } from "lucide-react";
 
+import { EditSaleLineSheet, type SaleLineQuickFields } from "@/components/daily-sales/EditSaleLineSheet";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -31,7 +32,6 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Input } from "@/components/ui/input";
 import {
   InputGroup,
   InputGroupAddon,
@@ -178,7 +178,14 @@ const ditto = (
   </span>
 );
 
-export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: string) => void }) {
+export function DashboardTab({
+  onEditSale,
+  reloadToken = 0,
+}: {
+  onEditSale?: (dailySalesId: string) => void;
+  /** Change it to refetch with the current filters (the tab stays mounted while hidden). */
+  reloadToken?: number;
+}) {
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const [pendingFromDate, setPendingFromDate] = useState(today);
   const [pendingToDate, setPendingToDate] = useState(today);
@@ -187,157 +194,29 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rows, setRows] = useState<RecentSale[]>([]);
-  // Inline remarks edit: changes only that sale line's remarks, nothing else on the POF.
-  const [editingRemarks, setEditingRemarks] = useState<{ id: string; value: string } | null>(null);
-  const [isSavingRemarks, setIsSavingRemarks] = useState(false);
-  const [remarksError, setRemarksError] = useState<string | null>(null);
+  // Quick edit panel: bottles, payment references and remarks of one sale line.
+  // The row is kept after closing so the panel can slide out with its content.
+  const [editRow, setEditRow] = useState<RecentSale | null>(null);
+  const [isEditOpen, setIsEditOpen] = useState(false);
 
-  // Inline bottles / payment reference edit: changes only that field of the sale line.
-  const [editingField, setEditingField] = useState<
-    { id: string; field: "bottles"; value: string } | { id: string; field: "reference"; slot: 1 | 2 | 3; value: string } | null
-  >(null);
-  const [isSavingField, setIsSavingField] = useState(false);
-  const [fieldError, setFieldError] = useState<string | null>(null);
-
-  const startEditBottles = (row: RecentSale) => {
-    setFieldError(null);
-    setEditingField({ id: row.id, field: "bottles", value: String(row.bottles) });
+  const applySavedFields = (id: string, saved: SaleLineQuickFields) => {
+    setRows((prev) =>
+      prev.map((row) =>
+        row.id === id
+          ? {
+              ...row,
+              bottles: saved.bottles,
+              remarks: saved.remarks,
+              payments: row.payments?.map((payment) => ({
+                ...payment,
+                reference: saved.references[payment.slot] ?? "",
+              })),
+            }
+          : row,
+      ),
+    );
   };
 
-  const startEditReference = (row: RecentSale, payment: RecentSalePayment) => {
-    setFieldError(null);
-    setEditingField({ id: row.id, field: "reference", slot: payment.slot, value: payment.reference });
-  };
-
-  const saveField = async () => {
-    if (!editingField) return;
-    const edit = editingField;
-    setIsSavingField(true);
-    setFieldError(null);
-
-    try {
-      const response = await fetch("/api/daily-sales/modify-line", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dailySalesId: edit.id,
-          field: edit.field,
-          slot: edit.field === "reference" ? edit.slot : undefined,
-          value: edit.field === "bottles" ? edit.value.trim() : edit.value,
-        }),
-      });
-      const payload = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        row?: {
-          bottle_count: number | null;
-          reference_number: string | null;
-          reference_number_two: string | null;
-          reference_number_three: string | null;
-        };
-      };
-
-      if (!response.ok || !payload.success || !payload.row) {
-        throw new Error(payload.message ?? "Failed to save.");
-      }
-
-      const saved = payload.row;
-      const references = {
-        1: saved.reference_number,
-        2: saved.reference_number_two,
-        3: saved.reference_number_three,
-      };
-      setRows((prev) =>
-        prev.map((row) =>
-          row.id === edit.id
-            ? {
-                ...row,
-                bottles: Number(saved.bottle_count) || 0,
-                payments: row.payments?.map((payment) => ({
-                  ...payment,
-                  reference: references[payment.slot] ?? "",
-                })),
-              }
-            : row,
-        ),
-      );
-      setEditingField(null);
-      notifySuccess(Check, edit.field === "bottles" ? "Bottles saved" : "Payment reference saved");
-    } catch (error) {
-      setFieldError(error instanceof Error ? error.message : "Failed to save.");
-    } finally {
-      setIsSavingField(false);
-    }
-  };
-
-  const fieldEditor = (label: string, numeric: boolean) =>
-    editingField ? (
-      <div className="flex min-w-40 flex-col gap-1.5">
-        <Input
-          autoFocus
-          aria-label={label}
-          type={numeric ? "number" : "text"}
-          min={numeric ? 0 : undefined}
-          step={numeric ? 1 : undefined}
-          maxLength={numeric ? undefined : 200}
-          value={editingField.value}
-          disabled={isSavingField}
-          onChange={(event) => setEditingField({ ...editingField, value: event.target.value })}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") void saveField();
-            if (event.key === "Escape") setEditingField(null);
-          }}
-        />
-        <div className="flex gap-1.5">
-          <Button size="sm" onClick={() => void saveField()} disabled={isSavingField}>
-            {isSavingField ? "Saving..." : "Save"}
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setEditingField(null)} disabled={isSavingField}>
-            Cancel
-          </Button>
-        </div>
-        {fieldError ? <span className="text-xs text-destructive">{fieldError}</span> : null}
-      </div>
-    ) : null;
-
-  const startEditRemarks = (row: RecentSale) => {
-    setRemarksError(null);
-    setEditingRemarks({ id: row.id, value: row.remarks ?? "" });
-  };
-
-  const saveRemarks = async () => {
-    if (!editingRemarks) return;
-    setIsSavingRemarks(true);
-    setRemarksError(null);
-
-    try {
-      const response = await fetch("/api/daily-sales/modify-remarks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dailySalesId: editingRemarks.id, remarks: editingRemarks.value }),
-      });
-      const payload = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-        row?: { remarks: string | null };
-      };
-
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.message ?? "Failed to save remarks.");
-      }
-
-      const savedId = editingRemarks.id;
-      setRows((prev) =>
-        prev.map((row) => (row.id === savedId ? { ...row, remarks: payload.row?.remarks ?? "" } : row)),
-      );
-      setEditingRemarks(null);
-      notifySuccess(Check, "Remarks saved");
-    } catch (error) {
-      setRemarksError(error instanceof Error ? error.message : "Failed to save remarks.");
-    } finally {
-      setIsSavingRemarks(false);
-    }
-  };
   const [totals, setTotals] = useState({
     totalSales: 0,
     totalBottles: 0,
@@ -472,7 +351,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
     return () => {
       controller.abort();
     };
-  }, [fromDate, toDate, paymentMode, reloadKey]);
+  }, [fromDate, toDate, paymentMode, reloadKey, reloadToken]);
 
   const filteredRows = useMemo(() => {
     const search = searchQuery.trim().toLowerCase();
@@ -504,8 +383,6 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "pof", desc: false });
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
-  // Set when a menu item opens an inline editor, so the menu does not pull focus back to its button.
-  const openingEditor = useRef(false);
 
   const groups = useMemo(() => {
     const sorted = groupByPof(filteredRows).sort(groupSorters[sort.key]);
@@ -716,7 +593,8 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
             </div>
           ) : null}
 
-          {isLoading ? (
+          {/* Skeleton only for a first load; a refetch keeps the table (and its place) and dims it. */}
+          {isLoading && rows.length === 0 ? (
             <div className="space-y-3 p-4">
               <Skeleton className="h-9 w-full" />
               <Skeleton className="h-9 w-full" />
@@ -737,7 +615,13 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
           ) : (
             <>
               {/* Own scroll box (not <Table>, which scrolls sideways only) so the header can stay pinned. */}
-              <div className="max-h-[70vh] overflow-auto print:max-h-none print:overflow-visible">
+              <div
+                aria-busy={isLoading}
+                className={cn(
+                  "max-h-[70vh] overflow-auto transition-opacity print:max-h-none print:overflow-visible",
+                  isLoading && "opacity-60",
+                )}
+              >
                 <table className="w-full caption-bottom text-sm">
                   <TableHeader>
                     <TableRow>
@@ -764,12 +648,9 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
                         const first = group.lines[0];
                         const isFirst = lineIndex === 0;
                         const canEdit = /^\d+$/.test(row.id);
-                        const editingBottles = editingField?.id === row.id && editingField.field === "bottles";
-                        const editingReference = editingField?.id === row.id && editingField.field === "reference";
                         const sameMode = !isFirst && row.paymentMode === first.paymentMode;
                         const sameReference =
                           !isFirst &&
-                          !editingReference &&
                           formatReferences(row) !== "" &&
                           formatReferences(row) === formatReferences(first);
                         const sameRemarks = !isFirst && Boolean(row.remarks) && row.remarks === first.remarks;
@@ -802,7 +683,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
                             </TableCell>
                             <TableCell>{row.packageType}</TableCell>
                             <TableCell className="text-right tabular-nums">
-                              {editingBottles ? fieldEditor(`Bottles for POF ${row.pofNumber}`, true) : row.bottles}
+                              {row.bottles}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">{row.blisters}</TableCell>
                             <TableCell className="text-right font-semibold tabular-nums">
@@ -814,67 +695,21 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
                                 ditto
                               ) : (
                                 <div className="flex flex-col gap-1">
-                                  {(row.payments ?? []).map((payment) =>
-                                    editingReference && editingField.slot === payment.slot ? (
-                                      <div key={payment.slot}>
-                                        {fieldEditor(
-                                          `${formatPaymentMode(payment.mode)} reference for POF ${row.pofNumber}`,
-                                          false,
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <span key={payment.slot}>
-                                        {(row.payments?.length ?? 0) > 1 ? (
-                                          <span className="text-muted-foreground">
-                                            {formatPaymentMode(payment.mode)}:{" "}
-                                          </span>
-                                        ) : null}
-                                        {payment.reference || <span className="text-muted-foreground">—</span>}
-                                      </span>
-                                    ),
-                                  )}
+                                  {(row.payments ?? []).map((payment) => (
+                                    <span key={payment.slot}>
+                                      {(row.payments?.length ?? 0) > 1 ? (
+                                        <span className="text-muted-foreground">
+                                          {formatPaymentMode(payment.mode)}:{" "}
+                                        </span>
+                                      ) : null}
+                                      {payment.reference || <span className="text-muted-foreground">—</span>}
+                                    </span>
+                                  ))}
                                 </div>
                               )}
                             </TableCell>
                             <TableCell className="max-w-80 whitespace-normal break-words text-sm">
-                              {editingRemarks?.id === row.id ? (
-                                <div className="flex min-w-56 flex-col gap-1.5">
-                                  <Input
-                                    autoFocus
-                                    aria-label={`Remarks for POF ${row.pofNumber}`}
-                                    value={editingRemarks.value}
-                                    maxLength={1000}
-                                    disabled={isSavingRemarks}
-                                    onChange={(event) =>
-                                      setEditingRemarks({ id: row.id, value: event.target.value })
-                                    }
-                                    onKeyDown={(event) => {
-                                      if (event.key === "Enter") void saveRemarks();
-                                      if (event.key === "Escape") setEditingRemarks(null);
-                                    }}
-                                  />
-                                  <div className="flex gap-1.5">
-                                    <Button size="sm" onClick={() => void saveRemarks()} disabled={isSavingRemarks}>
-                                      {isSavingRemarks ? "Saving..." : "Save"}
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() => setEditingRemarks(null)}
-                                      disabled={isSavingRemarks}
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </div>
-                                  {remarksError ? (
-                                    <span className="text-xs text-destructive">{remarksError}</span>
-                                  ) : null}
-                                </div>
-                              ) : sameRemarks ? (
-                                ditto
-                              ) : (
-                                row.remarks
-                              )}
+                              {sameRemarks ? ditto : row.remarks}
                             </TableCell>
                             <TableCell>
                               <Badge
@@ -902,48 +737,20 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
                                       <MoreHorizontal />
                                     </Button>
                                   </DropdownMenuTrigger>
-                                  <DropdownMenuContent
-                                    align="end"
-                                    onCloseAutoFocus={(event) => {
-                                      // An inline editor is opening: let its input keep the focus.
-                                      if (openingEditor.current) event.preventDefault();
-                                      openingEditor.current = false;
-                                    }}
-                                  >
+                                  <DropdownMenuContent align="end">
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        setEditRow(row);
+                                        setIsEditOpen(true);
+                                      }}
+                                    >
+                                      Edit
+                                    </DropdownMenuItem>
                                     {onEditSale ? (
                                       <DropdownMenuItem onSelect={() => onEditSale(row.id)}>
-                                        Edit sale
+                                        Edit all fields
                                       </DropdownMenuItem>
                                     ) : null}
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        openingEditor.current = true;
-                                        startEditBottles(row);
-                                      }}
-                                    >
-                                      Edit bottles
-                                    </DropdownMenuItem>
-                                    {(row.payments ?? []).map((payment) => (
-                                      <DropdownMenuItem
-                                        key={payment.slot}
-                                        onSelect={() => {
-                                          openingEditor.current = true;
-                                          startEditReference(row, payment);
-                                        }}
-                                      >
-                                        Edit{" "}
-                                        {(row.payments?.length ?? 0) > 1 ? `${formatPaymentMode(payment.mode)} ` : ""}
-                                        reference
-                                      </DropdownMenuItem>
-                                    ))}
-                                    <DropdownMenuItem
-                                      onSelect={() => {
-                                        openingEditor.current = true;
-                                        startEditRemarks(row);
-                                      }}
-                                    >
-                                      Edit remarks
-                                    </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
                                       variant="destructive"
@@ -1015,6 +822,14 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
           )}
         </CardContent>
       </Card>
+
+      <EditSaleLineSheet
+        row={editRow}
+        open={isEditOpen}
+        onClose={() => setIsEditOpen(false)}
+        onSaved={applySavedFields}
+        onEditAllFields={onEditSale}
+      />
 
       <ConfirmDeleteDialog
         isOpen={deleteRow !== null}

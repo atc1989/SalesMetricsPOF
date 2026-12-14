@@ -25,6 +25,14 @@ export default function DailySalesPage() {
   const [activeTab, setActiveTab] = useState<(typeof TAB_ITEMS)[number]["id"]>("dashboard");
   // Sale line being edited in the Encoder tab; cleared when the user leaves that tab.
   const [editingSaleId, setEditingSaleId] = useState<string | null>(null);
+  // The Dashboard stays mounted so its filters, sort and page survive a trip to another tab.
+  // This counter tells it to refetch each time the user comes back to it.
+  const [dashboardReload, setDashboardReload] = useState(0);
+
+  const goToTab = (tab: typeof activeTab) => {
+    if (tab === "dashboard" && activeTab !== "dashboard") setDashboardReload((count) => count + 1);
+    setActiveTab(tab);
+  };
 
   return (
     <div className="min-w-0 space-y-6">
@@ -39,7 +47,7 @@ export default function DailySalesPage() {
         value={activeTab}
         onValueChange={(value) => {
           setEditingSaleId(null);
-          setActiveTab(value as typeof activeTab);
+          goToTab(value as typeof activeTab);
         }}
       >
         <TabsList className="flex flex-wrap">
@@ -50,15 +58,14 @@ export default function DailySalesPage() {
           ))}
         </TabsList>
 
-        <TabsContent value="dashboard" className="mt-6">
-          {activeTab === "dashboard" && (
-            <DashboardTab
-              onEditSale={(id) => {
-                setEditingSaleId(id);
-                setActiveTab("encoder");
-              }}
-            />
-          )}
+        <TabsContent value="dashboard" forceMount className="mt-6 data-[state=inactive]:hidden">
+          <DashboardTab
+            reloadToken={dashboardReload}
+            onEditSale={(id) => {
+              setEditingSaleId(id);
+              goToTab("encoder");
+            }}
+          />
         </TabsContent>
         <TabsContent value="encoder" className="mt-6">
           {activeTab === "encoder" && (
@@ -67,7 +74,7 @@ export default function DailySalesPage() {
               editId={editingSaleId}
               onEditDone={() => {
                 setEditingSaleId(null);
-                setActiveTab("dashboard");
+                goToTab("dashboard");
               }}
             />
           )}
