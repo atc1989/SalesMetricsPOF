@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Pencil, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, CircleCheck, Clock, MoreHorizontal, Search } from "lucide-react";
 
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -15,6 +16,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { DataPagination } from "@/components/ui/data-pagination";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   Field,
@@ -37,14 +46,16 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from "@/lib/dailySalesDisplay";
+import { notifySuccess } from "@/lib/notify";
+import { cn } from "@/lib/utils";
 import type { PaymentMode, RecentSale, RecentSalePayment } from "@/types/dailySales";
 
 const paymentModes: PaymentMode[] = [
@@ -127,6 +138,45 @@ const formatReferences = (row: RecentSale) =>
       (row.payments?.length ?? 0) > 1 ? `${formatPaymentMode(payment.mode)}: ${payment.reference}` : payment.reference,
     )
     .join(" / ");
+
+const formatPhp = (value: number) =>
+  `PHP ${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+type SaleGroup = { lines: RecentSale[]; sales: number };
+type SortKey = "pof" | "date" | "member" | "sales";
+
+// One group per POF: lines that share POF number, date and member, in the order they arrive.
+function groupByPof(rows: RecentSale[]): SaleGroup[] {
+  const groups = new Map<string, SaleGroup>();
+  for (const row of rows) {
+    const key = `${row.pofNumber}|${row.date}|${row.memberName}`;
+    const group = groups.get(key) ?? { lines: [], sales: 0 };
+    group.lines.push(row);
+    group.sales += row.sales;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+const groupSorters: Record<SortKey, (left: SaleGroup, right: SaleGroup) => number> = {
+  pof: (left, right) => left.lines[0].pofNumber.localeCompare(right.lines[0].pofNumber),
+  date: (left, right) => left.lines[0].date.localeCompare(right.lines[0].date),
+  member: (left, right) => left.lines[0].memberName.localeCompare(right.lines[0].memberName),
+  sales: (left, right) => left.sales - right.sales,
+};
+
+// Sticky cells need a solid fill; on hover it matches the row's own tint (muted at 50% over the card).
+const headClass = "sticky top-0 z-20 bg-card shadow-[inset_0_-1px_0_var(--border)]";
+const stickyCellClass =
+  "sticky z-10 bg-card group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]";
+
+// Shown in a line whose value repeats the first line of its POF. An empty cell means no value.
+const ditto = (
+  <span className="text-muted-foreground" title="Same as the first line of this POF">
+    <span aria-hidden>″</span>
+    <span className="sr-only">Same as the first line of this POF</span>
+  </span>
+);
 
 export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: string) => void }) {
   const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
@@ -212,6 +262,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
         ),
       );
       setEditingField(null);
+      notifySuccess(Check, edit.field === "bottles" ? "Bottles saved" : "Payment reference saved");
     } catch (error) {
       setFieldError(error instanceof Error ? error.message : "Failed to save.");
     } finally {
@@ -249,18 +300,6 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
       </div>
     ) : null;
 
-  const editButton = (label: string, onClick: () => void) => (
-    <button
-      type="button"
-      className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-    >
-      <Pencil className="size-3.5" />
-    </button>
-  );
-
   const startEditRemarks = (row: RecentSale) => {
     setRemarksError(null);
     setEditingRemarks({ id: row.id, value: row.remarks ?? "" });
@@ -292,6 +331,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
         prev.map((row) => (row.id === savedId ? { ...row, remarks: payload.row?.remarks ?? "" } : row)),
       );
       setEditingRemarks(null);
+      notifySuccess(Check, "Remarks saved");
     } catch (error) {
       setRemarksError(error instanceof Error ? error.message : "Failed to save remarks.");
     } finally {
@@ -341,6 +381,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
       }
 
       setDeleteRow(null);
+      notifySuccess(Check, "Sale line deleted");
       setReloadKey((key) => key + 1);
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : "Failed to delete sale.");
@@ -460,6 +501,42 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
   const totalBottles = filteredRows.reduce((sum, row) => sum + row.bottles, 0);
   const totalBlisters = filteredRows.reduce((sum, row) => sum + row.blisters, 0);
 
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "pof", desc: false });
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+  // Set when a menu item opens an inline editor, so the menu does not pull focus back to its button.
+  const openingEditor = useRef(false);
+
+  const groups = useMemo(() => {
+    const sorted = groupByPof(filteredRows).sort(groupSorters[sort.key]);
+    return sort.desc ? sorted.reverse() : sorted;
+  }, [filteredRows, sort]);
+  const pageCount = Math.max(1, Math.ceil(groups.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pageGroups = groups.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const sortHead = (key: SortKey, label: string, className?: string) => (
+    <TableHead
+      className={cn(headClass, className)}
+      aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"}
+    >
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 rounded-sm font-medium"
+        onClick={() => setSort((prev) => ({ key, desc: prev.key === key ? !prev.desc : false }))}
+      >
+        {label}
+        {sort.key !== key ? (
+          <ArrowUpDown className="size-3.5 text-muted-foreground" />
+        ) : sort.desc ? (
+          <ArrowDown className="size-3.5" />
+        ) : (
+          <ArrowUp className="size-3.5" />
+        )}
+      </button>
+    </TableHead>
+  );
+
   const onApply = () => {
     const nextFromDate = pendingFromDate || pendingToDate || today;
     const nextToDate = pendingToDate || pendingFromDate || today;
@@ -521,7 +598,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
   };
 
   const kpiCards = [
-    { label: "Total Sales", value: `PHP ${totalSales.toLocaleString()}` },
+    { label: "Total Sales", value: formatPhp(totalSales) },
     { label: "Total Orders", value: totalOrders.toLocaleString() },
     { label: "New Members", value: totalNewMembers.toLocaleString() },
     { label: "Total Bottles Sold", value: totalBottles.toLocaleString() },
@@ -658,161 +735,283 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
               </Empty>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>POF Number</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Member Name</TableHead>
-                    <TableHead>Zero One</TableHead>
-                    <TableHead>Package</TableHead>
-                    <TableHead className="text-right">Bottles</TableHead>
-                    <TableHead className="text-right">Blisters</TableHead>
-                    <TableHead className="text-right">Sales</TableHead>
-                    <TableHead>Mode of Payment</TableHead>
-                    <TableHead>Payment Reference</TableHead>
-                    <TableHead>Remarks</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>
-                      <span className="sr-only">Actions</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredRows.map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell className="font-medium">{row.pofNumber}</TableCell>
-                      <TableCell className="whitespace-nowrap text-sm">{row.date}</TableCell>
-                      <TableCell>{row.memberName}</TableCell>
-                      <TableCell>{row.zeroOne}</TableCell>
-                      <TableCell>{row.packageType}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {editingField?.id === row.id && editingField.field === "bottles" ? (
-                          fieldEditor(`Bottles for POF ${row.pofNumber}`, true)
-                        ) : (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span>{row.bottles}</span>
-                            {/^\d+$/.test(row.id)
-                              ? editButton(`Edit bottles for POF ${row.pofNumber}`, () => startEditBottles(row))
-                              : null}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{row.blisters}</TableCell>
-                      <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">
-                        PHP {row.sales.toLocaleString()}
-                      </TableCell>
-                      <TableCell>{formatPaymentMode(row.paymentMode)}</TableCell>
-                      <TableCell className="text-sm">
-                        <div className="flex flex-col gap-1">
-                          {(row.payments ?? []).map((payment) =>
-                            editingField?.id === row.id &&
-                            editingField.field === "reference" &&
-                            editingField.slot === payment.slot ? (
-                              <div key={payment.slot}>
-                                {fieldEditor(
-                                  `${formatPaymentMode(payment.mode)} reference for POF ${row.pofNumber}`,
-                                  false,
-                                )}
-                              </div>
-                            ) : (
-                              <div key={payment.slot} className="flex items-start gap-1.5">
-                                <span className="flex-1 break-all">
-                                  {(row.payments?.length ?? 0) > 1 ? (
-                                    <span className="text-muted-foreground">{formatPaymentMode(payment.mode)}: </span>
-                                  ) : null}
-                                  {payment.reference || <span className="text-muted-foreground">—</span>}
-                                </span>
-                                {/^\d+$/.test(row.id)
-                                  ? editButton(
-                                      `Edit ${formatPaymentMode(payment.mode)} reference for POF ${row.pofNumber}`,
-                                      () => startEditReference(row, payment),
-                                    )
-                                  : null}
-                              </div>
-                            ),
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-64 whitespace-normal break-words text-sm">
-                        {editingRemarks?.id === row.id ? (
-                          <div className="flex min-w-56 flex-col gap-1.5">
-                            <Input
-                              autoFocus
-                              aria-label={`Remarks for POF ${row.pofNumber}`}
-                              value={editingRemarks.value}
-                              maxLength={1000}
-                              disabled={isSavingRemarks}
-                              onChange={(event) =>
-                                setEditingRemarks({ id: row.id, value: event.target.value })
-                              }
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") void saveRemarks();
-                                if (event.key === "Escape") setEditingRemarks(null);
-                              }}
-                            />
-                            <div className="flex gap-1.5">
-                              <Button size="sm" onClick={() => void saveRemarks()} disabled={isSavingRemarks}>
-                                {isSavingRemarks ? "Saving..." : "Save"}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setEditingRemarks(null)}
-                                disabled={isSavingRemarks}
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                            {remarksError ? (
-                              <span className="text-xs text-destructive">{remarksError}</span>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <div className="flex items-start gap-1.5">
-                            <span className="flex-1">{row.remarks}</span>
-                            {/^\d+$/.test(row.id) ? (
-                              <button
-                                type="button"
-                                className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                aria-label={`Edit remarks for POF ${row.pofNumber}`}
-                                title="Edit remarks"
-                                onClick={() => startEditRemarks(row)}
-                              >
-                                <Pencil className="size-3.5" />
-                              </button>
-                            ) : null}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>{row.status}</TableCell>
-                      <TableCell>
-                        {/^\d+$/.test(row.id) ? (
-                          <div className="flex items-center gap-2">
-                            {onEditSale ? (
-                              <Button size="sm" variant="secondary" onClick={() => onEditSale(row.id)}>
-                                Edit
-                              </Button>
-                            ) : null}
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => {
-                                setDeleteError(null);
-                                setDeleteRow(row);
-                              }}
-                            >
-                              Delete
-                            </Button>
-                          </div>
-                        ) : null}
-                      </TableCell>
+            <>
+              {/* Own scroll box (not <Table>, which scrolls sideways only) so the header can stay pinned. */}
+              <div className="max-h-[70vh] overflow-auto print:max-h-none print:overflow-visible">
+                <table className="w-full caption-bottom text-sm">
+                  <TableHeader>
+                    <TableRow>
+                      {sortHead("pof", "POF Number", "left-0 z-30 pl-4")}
+                      {sortHead("date", "Date")}
+                      {sortHead("member", "Member Name")}
+                      <TableHead className={headClass}>Zero One</TableHead>
+                      <TableHead className={headClass}>Package</TableHead>
+                      <TableHead className={cn(headClass, "text-right")}>Bottles</TableHead>
+                      <TableHead className={cn(headClass, "text-right")}>Blisters</TableHead>
+                      {sortHead("sales", "Sales", "text-right")}
+                      <TableHead className={headClass}>Mode of Payment</TableHead>
+                      <TableHead className={headClass}>Payment Reference</TableHead>
+                      <TableHead className={cn(headClass, "min-w-64")}>Remarks</TableHead>
+                      <TableHead className={headClass}>Status</TableHead>
+                      <TableHead className={cn(headClass, "right-0 z-30")}>
+                        <span className="sr-only">Actions</span>
+                      </TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                  </TableHeader>
+                  <TableBody>
+                    {pageGroups.map((group) =>
+                      group.lines.map((row, lineIndex) => {
+                        const first = group.lines[0];
+                        const isFirst = lineIndex === 0;
+                        const canEdit = /^\d+$/.test(row.id);
+                        const editingBottles = editingField?.id === row.id && editingField.field === "bottles";
+                        const editingReference = editingField?.id === row.id && editingField.field === "reference";
+                        const sameMode = !isFirst && row.paymentMode === first.paymentMode;
+                        const sameReference =
+                          !isFirst &&
+                          !editingReference &&
+                          formatReferences(row) !== "" &&
+                          formatReferences(row) === formatReferences(first);
+                        const sameRemarks = !isFirst && Boolean(row.remarks) && row.remarks === first.remarks;
+
+                        return (
+                          <TableRow
+                            key={row.id}
+                            className={cn("group", lineIndex < group.lines.length - 1 && "border-0")}
+                          >
+                            <TableCell className={cn(stickyCellClass, "left-0 pl-4")}>
+                              {isFirst ? (
+                                <>
+                                  <div className="font-medium">{row.pofNumber}</div>
+                                  {group.lines.length > 1 ? (
+                                    <div className="text-xs text-muted-foreground tabular-nums">
+                                      {group.lines.length} lines · {formatPhp(group.sales)}
+                                    </div>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span className="sr-only">{row.pofNumber}</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-sm">{isFirst ? row.date : null}</TableCell>
+                            <TableCell>{isFirst ? row.memberName : null}</TableCell>
+                            <TableCell
+                              className={row.zeroOne === row.memberName ? "text-muted-foreground" : undefined}
+                            >
+                              {isFirst ? row.zeroOne : null}
+                            </TableCell>
+                            <TableCell>{row.packageType}</TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {editingBottles ? fieldEditor(`Bottles for POF ${row.pofNumber}`, true) : row.bottles}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">{row.blisters}</TableCell>
+                            <TableCell className="text-right font-semibold tabular-nums">
+                              {formatPhp(row.sales)}
+                            </TableCell>
+                            <TableCell>{sameMode ? ditto : formatPaymentMode(row.paymentMode)}</TableCell>
+                            <TableCell className="text-sm">
+                              {sameReference ? (
+                                ditto
+                              ) : (
+                                <div className="flex flex-col gap-1">
+                                  {(row.payments ?? []).map((payment) =>
+                                    editingReference && editingField.slot === payment.slot ? (
+                                      <div key={payment.slot}>
+                                        {fieldEditor(
+                                          `${formatPaymentMode(payment.mode)} reference for POF ${row.pofNumber}`,
+                                          false,
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span key={payment.slot}>
+                                        {(row.payments?.length ?? 0) > 1 ? (
+                                          <span className="text-muted-foreground">
+                                            {formatPaymentMode(payment.mode)}:{" "}
+                                          </span>
+                                        ) : null}
+                                        {payment.reference || <span className="text-muted-foreground">—</span>}
+                                      </span>
+                                    ),
+                                  )}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="max-w-80 whitespace-normal break-words text-sm">
+                              {editingRemarks?.id === row.id ? (
+                                <div className="flex min-w-56 flex-col gap-1.5">
+                                  <Input
+                                    autoFocus
+                                    aria-label={`Remarks for POF ${row.pofNumber}`}
+                                    value={editingRemarks.value}
+                                    maxLength={1000}
+                                    disabled={isSavingRemarks}
+                                    onChange={(event) =>
+                                      setEditingRemarks({ id: row.id, value: event.target.value })
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (event.key === "Enter") void saveRemarks();
+                                      if (event.key === "Escape") setEditingRemarks(null);
+                                    }}
+                                  />
+                                  <div className="flex gap-1.5">
+                                    <Button size="sm" onClick={() => void saveRemarks()} disabled={isSavingRemarks}>
+                                      {isSavingRemarks ? "Saving..." : "Save"}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => setEditingRemarks(null)}
+                                      disabled={isSavingRemarks}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                  {remarksError ? (
+                                    <span className="text-xs text-destructive">{remarksError}</span>
+                                  ) : null}
+                                </div>
+                              ) : sameRemarks ? (
+                                ditto
+                              ) : (
+                                row.remarks
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  row.status === "Released"
+                                    ? "success"
+                                    : row.status === "To Follow"
+                                      ? "warning"
+                                      : "neutral"
+                                }
+                              >
+                                {row.status === "Released" ? <CircleCheck /> : <Clock />}
+                                {row.status}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className={cn(stickyCellClass, "right-0 py-1")}>
+                              {canEdit ? (
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      aria-label={`Actions for POF ${row.pofNumber}, ${row.packageType}`}
+                                    >
+                                      <MoreHorizontal />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    align="end"
+                                    onCloseAutoFocus={(event) => {
+                                      // An inline editor is opening: let its input keep the focus.
+                                      if (openingEditor.current) event.preventDefault();
+                                      openingEditor.current = false;
+                                    }}
+                                  >
+                                    {onEditSale ? (
+                                      <DropdownMenuItem onSelect={() => onEditSale(row.id)}>
+                                        Edit sale
+                                      </DropdownMenuItem>
+                                    ) : null}
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        openingEditor.current = true;
+                                        startEditBottles(row);
+                                      }}
+                                    >
+                                      Edit bottles
+                                    </DropdownMenuItem>
+                                    {(row.payments ?? []).map((payment) => (
+                                      <DropdownMenuItem
+                                        key={payment.slot}
+                                        onSelect={() => {
+                                          openingEditor.current = true;
+                                          startEditReference(row, payment);
+                                        }}
+                                      >
+                                        Edit{" "}
+                                        {(row.payments?.length ?? 0) > 1 ? `${formatPaymentMode(payment.mode)} ` : ""}
+                                        reference
+                                      </DropdownMenuItem>
+                                    ))}
+                                    <DropdownMenuItem
+                                      onSelect={() => {
+                                        openingEditor.current = true;
+                                        startEditRemarks(row);
+                                      }}
+                                    >
+                                      Edit remarks
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      onSelect={() => {
+                                        setDeleteError(null);
+                                        setDeleteRow(row);
+                                      }}
+                                    >
+                                      Delete
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      }),
+                    )}
+                  </TableBody>
+                  <TableFooter>
+                    <TableRow>
+                      <TableCell colSpan={5} className="pl-4">
+                        Total · {groups.length.toLocaleString()} {groups.length === 1 ? "POF" : "POFs"},{" "}
+                        {filteredRows.length.toLocaleString()} {filteredRows.length === 1 ? "line" : "lines"}
+                        {searchQuery.trim() ? " (matching)" : ""}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{totalBottles.toLocaleString()}</TableCell>
+                      <TableCell className="text-right tabular-nums">{totalBlisters.toLocaleString()}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatPhp(totalSales)}</TableCell>
+                      <TableCell colSpan={5} />
+                    </TableRow>
+                  </TableFooter>
+                </table>
+              </div>
+
+              {groups.length > 10 ? (
+                <div className="flex flex-wrap items-center gap-3 border-t p-3">
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(value) => {
+                      setPageSize(Number(value));
+                      setPage(1);
+                    }}
+                  >
+                    <SelectTrigger size="sm" aria-label="POFs per page">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[10, 20, 50].map((size) => (
+                        <SelectItem key={size} value={String(size)}>
+                          {size} per page
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <DataPagination
+                    className="flex-1"
+                    page={safePage}
+                    pageCount={pageCount}
+                    onPageChange={setPage}
+                    totalItems={groups.length}
+                    pageSize={pageSize}
+                    currentRangeCount={pageGroups.length}
+                    itemLabel="POFs"
+                  />
+                </div>
+              ) : null}
+            </>
           )}
         </CardContent>
       </Card>
@@ -827,7 +1026,7 @@ export function DashboardTab({ onEditSale }: { onEditSale?: (dailySalesId: strin
       >
         <div className="font-medium">POF {deleteRow?.pofNumber}</div>
         <div className="text-muted-foreground">
-          {deleteRow?.memberName} · {deleteRow?.packageType} · PHP {deleteRow?.sales.toLocaleString()}
+          {deleteRow?.memberName} · {deleteRow?.packageType} · {formatPhp(deleteRow?.sales ?? 0)}
         </div>
         <p className="mt-2 text-muted-foreground">
           Only this line is deleted. Other lines on the same POF stay.
