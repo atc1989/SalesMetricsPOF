@@ -4,7 +4,9 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { DataPagination } from '@/components/ui/data-pagination';
-import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { notify, notifyError, notifySuccess } from '@/lib/notify';
+import { Check, CircleAlert, Download } from 'lucide-react';
 import {
   Select,
   SelectContent,
@@ -62,6 +64,10 @@ type ModalNotice = {
   message: string;
 };
 
+// Success is a toast that fades; warnings and errors use the error toast.
+const showNotice = ({ title, message }: ModalNotice) =>
+  title === 'Success' ? notifySuccess(Check, message) : notifyError(CircleAlert, message);
+
 const defaultZeroOneOptions = ['HeadEagle01', 'HERA01', 'Romar01', 'Ironman'];
 const defaultCodePaymentOptions: Array<'PD' | 'FS'> = ['PD', 'FS'];
 
@@ -116,7 +122,7 @@ export function UsersTab() {
   const [userAccountSearchQuery, setUserAccountSearchQuery] = useState('');
   const [userAccountPage, setUserAccountPage] = useState(1);
   const userAccountPageSize = 25;
-  const [notice, setNotice] = useState<ModalNotice | null>(null);
+  const [isSyncCodesConfirmOpen, setIsSyncCodesConfirmOpen] = useState(false);
 
   useEffect(() => {
     setUserAccountPage(1);
@@ -254,7 +260,7 @@ export function UsersTab() {
         throw new Error(payload.message ?? 'Failed to update user account.');
       }
     } catch {
-      setNotice({
+      showNotice({
         title: 'Error',
         message: 'Failed to update user account.',
       });
@@ -277,7 +283,7 @@ export function UsersTab() {
       )
     );
 
-    setNotice({
+    showNotice({
       title: 'Success',
       message: 'User zero-one updated successfully.',
     });
@@ -288,12 +294,12 @@ export function UsersTab() {
     try {
       await loadUserAccounts();
       resetUsersForm();
-      setNotice({
+      showNotice({
         title: 'Success',
         message: 'Users synced from the database.',
       });
     } catch {
-      setNotice({
+      showNotice({
         title: 'Error',
         message: 'Failed to sync users.',
       });
@@ -319,17 +325,18 @@ export function UsersTab() {
       }
 
       await loadUserAccounts();
-      setNotice({
+      showNotice({
         title: 'Success',
         message: `Codes synced successfully. Updated ${payload.syncedRows ?? 0} users.`,
       });
     } catch (error) {
-      setNotice({
+      showNotice({
         title: 'Error',
         message: error instanceof Error ? error.message : 'Failed to sync codes.',
       });
     } finally {
       setIsSyncingCodes(false);
+      setIsSyncCodesConfirmOpen(false);
     }
   };
 
@@ -337,7 +344,7 @@ export function UsersTab() {
     event.preventDefault();
 
     if (!selectedUserName || !fullName || !zeroOne || !codePayment) {
-      setNotice({
+      showNotice({
         title: 'Warning!',
         message: 'Please complete required user fields.',
       });
@@ -417,6 +424,7 @@ export function UsersTab() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    notify(Download, `Exported ${filteredUserAccountRows.length.toLocaleString()} user accounts`);
   };
 
   return (
@@ -488,7 +496,7 @@ export function UsersTab() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => void syncCodes()}
+                onClick={() => setIsSyncCodesConfirmOpen(true)}
                 disabled={isLoading || isSyncingUsers || isSyncingCodes}
               >
                 {isSyncingCodes ? 'Syncing...' : 'Sync Codes'}
@@ -636,9 +644,16 @@ export function UsersTab() {
         </Card>
       </section>
 
-      <Modal isOpen={Boolean(notice)} title={notice?.title ?? 'Notice'} onClose={() => setNotice(null)}>
-        {notice?.message ?? ''}
-      </Modal>
+      <ConfirmDialog
+        isOpen={isSyncCodesConfirmOpen}
+        title="Sync codes for all users?"
+        description="Each account's Zero One and code payment are copied into the users list, replacing the values there."
+        confirmLabel="Sync codes"
+        busyLabel="Syncing..."
+        isBusy={isSyncingCodes}
+        onClose={() => setIsSyncCodesConfirmOpen(false)}
+        onConfirm={() => void syncCodes()}
+      />
     </>
   );
 }

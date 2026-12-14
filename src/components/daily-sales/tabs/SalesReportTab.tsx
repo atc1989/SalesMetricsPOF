@@ -4,7 +4,9 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
-import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { notifyError, notifySuccess } from '@/lib/notify';
+import { Check, CircleAlert } from 'lucide-react';
 import {
   defaultSkuCatalog,
   getDailySalesNetPrice,
@@ -392,9 +394,7 @@ export function SalesReportTab() {
   const defaultSnapshot = useMemo(() => buildDefaultSnapshot(pricing), [pricing]);
   const [snapshot, setSnapshot] = useState<SnapshotData>(() => buildDefaultSnapshot(defaultSkuCatalog));
   const [cashPieces, setCashPieces] = useState<Record<CashFieldId, number>>(defaultCashPieces);
-  const [isWarningOpen, setIsWarningOpen] = useState(false);
-  const [isActionNoticeOpen, setIsActionNoticeOpen] = useState(false);
-  const [actionNotice, setActionNotice] = useState('');
+  const [isOverwriteCashOpen, setIsOverwriteCashOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSavingCashOnHand, setIsSavingCashOnHand] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -457,7 +457,7 @@ export function SalesReportTab() {
 
   const onGenerateDailySales = async () => {
     if (!transDateDailySales) {
-      setIsWarningOpen(true);
+      notifyError(CircleAlert, 'Pick a date first.');
       return;
     }
 
@@ -682,9 +682,22 @@ export function SalesReportTab() {
     }));
   };
 
-  const onSaveCashOnHand = async () => {
+  // A count already saved for the day is replaced on save, so ask first in that case.
+  const onSaveCashOnHand = () => {
     if (!selectedDate) {
-      setIsWarningOpen(true);
+      notifyError(CircleAlert, 'Pick a date first.');
+      return;
+    }
+    if ((totalCashFromBackend ?? 0) > 0) {
+      setIsOverwriteCashOpen(true);
+      return;
+    }
+    void saveCashOnHand();
+  };
+
+  const saveCashOnHand = async () => {
+    if (!selectedDate) {
+      notifyError(CircleAlert, 'Pick a date first.');
       return;
     }
 
@@ -717,13 +730,12 @@ export function SalesReportTab() {
       }
 
       setTotalCashFromBackend(totalCashOnHand);
-      setActionNotice(`Cash on hand saved for ${selectedDate}.`);
-      setIsActionNoticeOpen(true);
+      notifySuccess(Check, `Cash on hand saved for ${selectedDate}.`);
     } catch (error) {
-      setActionNotice(error instanceof Error ? error.message : 'Failed to save cash on hand.');
-      setIsActionNoticeOpen(true);
+      notifyError(CircleAlert, error instanceof Error ? error.message : 'Failed to save cash on hand.');
     } finally {
       setIsSavingCashOnHand(false);
+      setIsOverwriteCashOpen(false);
     }
   };
 
@@ -974,12 +986,17 @@ export function SalesReportTab() {
         </Card>
       </section>
 
-      <Modal isOpen={isWarningOpen} title="Warning!" onClose={() => setIsWarningOpen(false)}>
-        Please input valid date.
-      </Modal>
-      <Modal isOpen={isActionNoticeOpen} title="Info" onClose={() => setIsActionNoticeOpen(false)}>
-        {actionNotice}
-      </Modal>
+      <ConfirmDialog
+        isOpen={isOverwriteCashOpen}
+        title="Replace the saved cash count?"
+        description={`A cash count of PHP ${formatAmount(totalCashFromBackend ?? 0)} is already saved for ${selectedDate}. Saving replaces it with PHP ${formatAmount(totalCashOnHand)}.`}
+        confirmLabel="Replace"
+        busyLabel="Saving..."
+        isBusy={isSavingCashOnHand}
+        destructive
+        onClose={() => setIsOverwriteCashOpen(false)}
+        onConfirm={() => void saveCashOnHand()}
+      />
     </>
   );
 }

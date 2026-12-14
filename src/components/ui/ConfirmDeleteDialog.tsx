@@ -21,6 +21,8 @@ interface ConfirmDeleteDialogProps {
   children: ReactNode;
   isDeleting: boolean;
   error?: string | null;
+  /** Disables the delete button, e.g. when nothing is selected. */
+  confirmDisabled?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }
@@ -32,6 +34,7 @@ export function ConfirmDeleteDialog({
   children,
   isDeleting,
   error,
+  confirmDisabled = false,
   onClose,
   onConfirm,
 }: ConfirmDeleteDialogProps) {
@@ -54,7 +57,7 @@ export function ConfirmDeleteDialog({
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
-          <Button variant="destructive" onClick={onConfirm} disabled={isDeleting}>
+          <Button variant="destructive" onClick={onConfirm} disabled={isDeleting || confirmDisabled}>
             {isDeleting ? "Deleting..." : "Delete permanently"}
           </Button>
         </AlertDialogFooter>

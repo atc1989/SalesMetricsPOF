@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, CircleCheck, Clock, MoreHorizontal, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Download, CircleCheck, Clock, MoreHorizontal, Search } from "lucide-react";
 
 import { EditSaleLineSheet, type SaleLineQuickFields } from "@/components/daily-sales/EditSaleLineSheet";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
@@ -54,7 +54,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from "@/lib/dailySalesDisplay";
-import { notifySuccess } from "@/lib/notify";
+import { notify, notifySuccess } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 import type { PaymentMode, RecentSale, RecentSalePayment } from "@/types/dailySales";
 
@@ -472,6 +472,7 @@ export function DashboardTab({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    notify(Download, `Exported ${filteredRows.length.toLocaleString()} sale lines`);
   };
 
   const kpiCards = [

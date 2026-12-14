@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Search } from 'lucide-react';
+import { CircleAlert, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -10,7 +10,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from '@/components/ui/input-group';
-import { Modal } from '@/components/ui/Modal';
+import { notifyError } from '@/lib/notify';
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from '@/lib/dailySalesDisplay';
 import {
   defaultSkuCatalog,
@@ -470,7 +470,6 @@ export function InventoryReportTab() {
   const [pendingFromDate, setPendingFromDate] = useState('');
   const [pendingToDate, setPendingToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isWarningOpen, setIsWarningOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [rows, setRows] = useState<InventoryReportRow[]>([]);
@@ -481,7 +480,7 @@ export function InventoryReportTab() {
 
   const onGenerate = async () => {
     if (!pendingFromDate || !pendingToDate) {
-      setIsWarningOpen(true);
+      notifyError(CircleAlert, 'Pick a From and To date first.');
       return;
     }
 
@@ -730,9 +729,6 @@ export function InventoryReportTab() {
         </div>
       </Card>
 
-      <Modal isOpen={isWarningOpen} title="Warning!" onClose={() => setIsWarningOpen(false)}>
-        Please input valid date.
-      </Modal>
     </section>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -11,7 +11,8 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
-import { Modal } from '@/components/ui/Modal';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { notifySuccess } from '@/lib/notify';
 import {
   Select,
   SelectContent,
@@ -381,7 +382,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
   const [userSearchResults, setUserSearchResults] = useState<UserSearchResult[]>([]);
   const [isUserSearchLoading, setIsUserSearchLoading] = useState(false);
   const [userSearchError, setUserSearchError] = useState<string | null>(null);
-  const [isSavedOpen, setIsSavedOpen] = useState(false);
+  const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const [paymentModeTwoError, setPaymentModeTwoError] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const isZeroDiscountPackage = form.packageType.startsWith('OLD_');
@@ -624,6 +625,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
           throw new Error(data.message ?? 'Failed to save changes.');
         }
 
+        notifySuccess(Check, `Changes saved for POF ${form.pofNumber}`);
         onEditDone?.(true);
       } catch (error) {
         setSubmitError(error instanceof Error ? error.message : 'Failed to save changes.');
@@ -646,7 +648,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
       }
 
       const nextPofNumber = await fetchNextPofNumber(form.date).catch(() => null);
-      setIsSavedOpen(true);
+      notifySuccess(Check, `Sale saved for POF ${payload.pof_number}`);
       resetForm();
       if (nextPofNumber) {
         setForm((prev) => applyComputedFields({ ...prev, pofNumber: nextPofNumber }, initialManualOverrides, catalog));
@@ -656,9 +658,10 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
     }
   };
 
+  // Clearing throws away everything typed, so ask first.
   const onReset = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    resetForm();
+    setIsClearConfirmOpen(true);
   };
 
   const onMemberTypeChange = (value: EncoderMemberTypeOption) => {
@@ -1381,9 +1384,18 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
           }
       */}
 
-      <Modal isOpen={isSavedOpen} title="Saved" onClose={() => setIsSavedOpen(false)}>
-        Daily sales entry saved successfully.
-      </Modal>
+      <ConfirmDialog
+        isOpen={isClearConfirmOpen}
+        title="Clear the form?"
+        description="Everything you typed for this sale is removed. Nothing saved is changed."
+        confirmLabel="Clear form"
+        destructive
+        onClose={() => setIsClearConfirmOpen(false)}
+        onConfirm={() => {
+          resetForm();
+          setIsClearConfirmOpen(false);
+        }}
+      />
     </>
   );
 }

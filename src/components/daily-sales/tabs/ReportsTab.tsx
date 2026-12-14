@@ -13,6 +13,9 @@ import {
 } from '@/components/ui/select';
 import { Card } from '@/components/ui/card';
 import { Modal } from '@/components/ui/Modal';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import { notify, notifyError, notifySuccess } from '@/lib/notify';
+import { Check, CircleAlert, Download } from 'lucide-react';
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from '@/lib/dailySalesDisplay';
 import { buildPofPrintHtml, type DailySalesPrintDetail } from '@/lib/print/buildPofPrintHtml';
 import { buildSoaPrintHtml, SOA_PRINT_STYLES } from '@/lib/print/buildSoaPrintHtml';
@@ -233,8 +236,7 @@ export function ReportsTab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPaymentMethods, setSelectedPaymentMethods] = useState<string[]>([]);
   const [isWarningOpen, setIsWarningOpen] = useState(false);
-  const [isActionNoticeOpen, setIsActionNoticeOpen] = useState(false);
-  const [actionNotice, setActionNotice] = useState('');
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [selectedModifyRow, setSelectedModifyRow] = useState<{ id: string; dailySalesIds: number[]; pofNumber: string; ggTransNo: string } | null>(null);
   const [isModifyModalOpen, setIsModifyModalOpen] = useState(false);
   const [isSavingGgTransNo, setIsSavingGgTransNo] = useState(false);
@@ -485,10 +487,7 @@ export function ReportsTab() {
     }
   };
 
-  const onRowAction = (message: string) => {
-    setActionNotice(message);
-    setIsActionNoticeOpen(true);
-  };
+  const onRowError = (message: string) => notifyError(CircleAlert, message);
 
   const onOpenModifyGgTransNo = (row: ReportsSaleRow) => {
     setSelectedModifyRow({
@@ -554,9 +553,9 @@ export function ReportsTab() {
       );
       setIsModifyModalOpen(false);
       setSelectedModifyRow(null);
-      onRowAction(`GG Transaction Number updated for ${selectedModifyRow.pofNumber}.`);
+      notifySuccess(Check, `GG transaction number updated for POF ${selectedModifyRow.pofNumber}.`);
     } catch (error) {
-      onRowAction(
+      onRowError(
         error instanceof Error ? error.message : 'Failed to modify GG transaction number.'
       );
     } finally {
@@ -588,7 +587,7 @@ export function ReportsTab() {
     try {
       openPrintWindow('Package / Retail Order Form', buildPofPrintHtml(await fetchPrintRows(row)));
     } catch (error) {
-      onRowAction(error instanceof Error ? error.message : `Failed to print ${row.pofNumber}.`);
+      onRowError(error instanceof Error ? error.message : `Failed to print ${row.pofNumber}.`);
     }
   };
 
@@ -596,12 +595,13 @@ export function ReportsTab() {
     try {
       openPrintWindow('Statement of Account', buildSoaPrintHtml(await fetchPrintRows(row)), SOA_PRINT_STYLES);
     } catch (error) {
-      onRowAction(error instanceof Error ? error.message : `Failed to print SOA for ${row.pofNumber}.`);
+      onRowError(error instanceof Error ? error.message : `Failed to print SOA for ${row.pofNumber}.`);
     }
   };
 
   const onOpenRemoveRow = (row: ReportsSaleRow) => {
     setSelectedRemoveRow(row);
+    setRemoveError(null);
     setRemoveIds(row.dailySalesIds);
     setIsRemoveModalOpen(true);
   };
@@ -643,14 +643,15 @@ export function ReportsTab() {
         prev.filter((row) => !deletedIds.has(row.dailySalesId))
       );
       setIsRemoveModalOpen(false);
-      onRowAction(
+      notifySuccess(
+        Check,
         isWholePof
-          ? `Deleted ${selectedRemoveRow.pofNumber} from reports and Supabase.`
-          : `Deleted ${removeIds.length} line(s) of ${selectedRemoveRow.pofNumber}. The other lines were kept.`,
+          ? `POF ${selectedRemoveRow.pofNumber} deleted.`
+          : `Deleted ${removeIds.length} line(s) of POF ${selectedRemoveRow.pofNumber}. The other lines were kept.`,
       );
       setSelectedRemoveRow(null);
     } catch (error) {
-      onRowAction(error instanceof Error ? error.message : 'Failed to delete row.');
+      setRemoveError(error instanceof Error ? error.message : 'Failed to delete row.');
     } finally {
       setIsRemovingRow(false);
     }
@@ -695,6 +696,7 @@ export function ReportsTab() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    notify(Download, `Exported ${filteredRows.length.toLocaleString()} rows`);
   };
 
   return (
@@ -884,9 +886,6 @@ export function ReportsTab() {
       <Modal isOpen={isWarningOpen} title="Warning!" onClose={() => setIsWarningOpen(false)}>
         Please input valid date.
       </Modal>
-      <Modal isOpen={isActionNoticeOpen} title="Info" onClose={() => setIsActionNoticeOpen(false)}>
-        {actionNotice}
-      </Modal>
       <ModifyGgTransNoModal
         isOpen={isModifyModalOpen}
         row={selectedModifyRow}
@@ -901,28 +900,18 @@ export function ReportsTab() {
           setSelectedModifyRow(null);
         }}
       />
-      <Modal
+      <ConfirmDeleteDialog
         isOpen={isRemoveModalOpen}
-        title="Delete Report Row"
+        title={`Delete POF ${selectedRemoveRow?.pofNumber ?? ''}`}
+        isDeleting={isRemovingRow}
+        error={removeError}
+        confirmDisabled={removeIds.length === 0}
         onClose={onCloseRemoveModal}
-        footer={
-          <>
-            <Button variant="secondary" onClick={onCloseRemoveModal} disabled={isRemovingRow}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={onConfirmRemoveRow}
-              disabled={isRemovingRow || removeIds.length === 0}
-            >
-              {isRemovingRow ? 'Deleting...' : 'Delete permanently'}
-            </Button>
-          </>
-        }
+        onConfirm={() => void onConfirmRemoveRow()}
       >
         <div className="space-y-2">
-          <p className="text-sm font-medium text-foreground">
-            Permanently delete POF <span className="text-red-600">{selectedRemoveRow?.pofNumber}</span>?
+          <p className="font-medium">
+            {selectedRemoveRow?.memberName} · {selectedRemoveRow?.dailySalesIds.length} line(s)
           </p>
           {selectedRemoveRow && selectedRemoveRow.dailySalesIds.length > 1 ? (
             <fieldset className="space-y-1">
@@ -951,11 +940,9 @@ export function ReportsTab() {
                 ))}
             </fieldset>
           ) : null}
-          <p>
-            This will delete the ticked line(s) from Supabase. This action cannot be undone.
-          </p>
+          <p className="text-muted-foreground">Only the ticked line(s) are deleted.</p>
         </div>
-      </Modal>
+      </ConfirmDeleteDialog>
     </section>
   );
 }
