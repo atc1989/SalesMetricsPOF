@@ -40,26 +40,7 @@ import {
 } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-
-type BadgeVariant =
-  | "default"
-  | "secondary"
-  | "destructive"
-  | "outline"
-  | "success"
-  | "warning"
-  | "neutral";
-
-const formatPeso = (amount: number) =>
-  `₱${amount.toLocaleString("en-PH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-const getDisplayValue = (value?: string | null) => {
-  const normalized = (value ?? "").trim();
-  return normalized || "—";
-};
+import { type BadgeVariant, getDisplayValue, DetailRow } from "@/components/billingShared";
 
 const formatTransactionType = (value?: PcfTransactionType) => {
   switch (value) {
@@ -556,23 +537,6 @@ export function ViewPcfPage() {
         payee={getDisplayValue(transaction.payee)}
         amount={Number(transaction.amount_out || transaction.amount_in || 0)}
       />
-    </div>
-  );
-}
-
-function DetailRow({
-  label,
-  value,
-  mono,
-}: {
-  label: string;
-  value: React.ReactNode;
-  mono?: boolean;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={mono ? "font-mono text-sm" : "text-sm"}>{value}</div>
     </div>
   );
 }

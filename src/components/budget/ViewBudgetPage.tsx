@@ -56,15 +56,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-
-type BadgeVariant =
-  | "default"
-  | "secondary"
-  | "destructive"
-  | "outline"
-  | "success"
-  | "warning"
-  | "neutral";
+import { roundMoney } from "@/lib/coerce";
+import { type BadgeVariant, DetailRow } from "@/components/billingShared";
 
 const getStatusVariant = (status?: string): BadgeVariant => {
   switch (status) {
@@ -160,12 +153,6 @@ const maskAccountNumber = (accountNumber?: string | null) => {
   if (accountNumber.length <= 4) return accountNumber;
   return "****" + accountNumber.slice(-4);
 };
-
-function roundMoney(value: unknown) {
-  const amount = Number(value ?? 0);
-  if (!Number.isFinite(amount)) return 0;
-  return Math.round((amount + Number.EPSILON) * 100) / 100;
-}
 
 export function ViewBudgetPage() {
   const params = useParams();
@@ -788,23 +775,6 @@ export function ViewBudgetPage() {
         budgetAmount={resolvedTotalAmount}
         budgetPriority={formatPriority(budget.priority_level) as "Urgent" | "High" | "Standard" | "Low"}
       />
-    </div>
-  );
-}
-
-function DetailRow({
-  label,
-  value,
-  mono,
-}: {
-  label: string;
-  value: React.ReactNode;
-  mono?: boolean;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className={mono ? "font-mono text-sm" : "text-sm"}>{value}</div>
     </div>
   );
 }

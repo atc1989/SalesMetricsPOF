@@ -7,6 +7,7 @@ import {
   type SkuCatalog,
   type SkuPriceRow,
 } from "@/lib/dailySalesPackages";
+import { toNumber } from "@/lib/coerce";
 
 export const dynamic = "force-dynamic";
 
@@ -51,21 +52,6 @@ type CategorySalesSummary = {
   packageTotals: PackageTotalsRow[];
   retailTotals: PackageTotalsRow[];
 };
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return 0;
-}
 
 function normalizeText(value: string | null, fallback: string) {
   const trimmed = value?.trim();

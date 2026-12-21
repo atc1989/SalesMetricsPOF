@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { SalesDataset } from "@/types/sales";
 import { AgentPerformance, SummaryStat } from "@/types/dashboard";
+import { toStringValue } from "@/lib/coerce";
 
 type RpcRow = Record<string, unknown>;
 
@@ -16,14 +17,6 @@ function toNumber(value: unknown, fallback = 0): number {
   }
 
   return fallback;
-}
-
-function toStringValue(value: unknown): string | null {
-  if (typeof value === "string" && value.trim().length > 0) {
-    return value.trim();
-  }
-
-  return null;
 }
 
 function asRpcRow(value: unknown): RpcRow {

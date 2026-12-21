@@ -5,3 +5,15 @@ export type SalesDataset = {
   summary: SummaryStat[];
   agents: AgentPerformance[];
 };
+
+export type SalesPerformanceResponse = {
+  success: boolean;
+  data?: SalesDataset;
+  message?: string;
+};
+
+export const emptyDataset: SalesDataset = {
+  label: "Sales API Dataset",
+  summary: [],
+  agents: [],
+};

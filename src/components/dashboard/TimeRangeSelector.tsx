@@ -14,7 +14,7 @@ type TimeRangeSelectorProps = {
   onCustomEndDateChange: (value: string) => void;
 };
 
-const ranges: { label: string; value: TimeRange }[] = [
+export const ranges: { label: string; value: TimeRange }[] = [
   { label: "Daily", value: "daily" },
   { label: "Weekly", value: "weekly" },
   { label: "Monthly", value: "monthly" },

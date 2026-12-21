@@ -76,7 +76,3 @@ export function isPathAllowedForRole(role: AppRole, pathname: string) {
 export function getDefaultPathForRole(role: AppRole) {
   return ROLE_DEFAULT_PATH[role];
 }
-
-export function getRolePagePrefixes(role: AppRole) {
-  return ROLE_PAGE_PREFIXES[role];
-}

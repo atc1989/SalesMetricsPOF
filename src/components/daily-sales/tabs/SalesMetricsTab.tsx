@@ -20,19 +20,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import type { AgentPerformance, TimeRange } from "@/types/dashboard";
-import type { SalesDataset } from "@/types/sales";
-
-type SalesPerformanceResponse = {
-  success: boolean;
-  data?: SalesDataset;
-  message?: string;
-};
-
-const emptyDataset: SalesDataset = {
-  label: "Sales API Dataset",
-  summary: [],
-  agents: [],
-};
+import { type SalesDataset, type SalesPerformanceResponse, emptyDataset } from "@/types/sales";
+import { ranges } from "@/components/dashboard/TimeRangeSelector";
 
 const toIsoDate = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -61,13 +50,6 @@ const resolveDateRange = (
 
   return { dateFrom: dateTo, dateTo };
 };
-
-const ranges: { label: string; value: TimeRange }[] = [
-  { label: "Daily", value: "daily" },
-  { label: "Weekly", value: "weekly" },
-  { label: "Monthly", value: "monthly" },
-  { label: "Custom", value: "custom" },
-];
 
 export function SalesMetricsTab() {
   const [range, setRange] = useState<TimeRange>("daily");

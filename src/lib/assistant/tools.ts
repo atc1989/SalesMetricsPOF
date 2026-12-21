@@ -16,6 +16,7 @@ import {
   getSalesBudgetExportScope,
 } from "@/lib/assistant/salesBudgetExport";
 import type { AppRole } from "@/lib/auth/roles";
+import { toNumber } from "@/lib/coerce";
 
 type ToolArgs = Record<string, unknown>;
 
@@ -131,21 +132,6 @@ type FormSubmissionRow = {
   form_type: string | null;
   created_at: string | null;
 };
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return 0;
-}
 
 function asDate(value: unknown) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)

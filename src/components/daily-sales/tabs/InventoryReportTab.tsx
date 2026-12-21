@@ -21,6 +21,7 @@ import {
 } from '@/lib/dailySalesPackages';
 import { useSkuCatalog } from '@/lib/useSkuPricing';
 import { openPrintWindow } from '@/lib/print/openPrintWindow';
+import { escapeHtml } from '@/lib/salesReportPrint';
 
 type InventoryReportRow = {
   id: string;
@@ -84,14 +85,6 @@ type DailyInventoryApiResponse = {
   message?: string;
   rows?: DailyInventoryApiRow[];
 };
-
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 
 const formatAmount = (value: number) => `PHP ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 

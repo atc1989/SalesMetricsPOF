@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import * as XLSX from "xlsx";
 
 import type { AppRole } from "@/lib/auth/roles";
+import { toNumber } from "@/lib/coerce";
 
 type ExportScope = {
   includeSales: boolean;
@@ -110,21 +111,6 @@ export function createSalesBudgetExportUrl(input: {
   });
 
   return `/api/assistant/exports/sales-budget?${params.toString()}`;
-}
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return 0;
 }
 
 function formatValue(value: unknown) {

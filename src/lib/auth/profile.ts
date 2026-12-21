@@ -1,7 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import {
-  DEFAULT_APP_ROLE,
   normalizeAppRole,
   type AppUserProfile,
 } from "@/lib/auth/roles";
@@ -13,19 +12,6 @@ type AppUserProfileRow = {
   role: string | null;
   is_active: boolean | null;
 };
-
-export function profileFromAuthUser(input: {
-  id: string;
-  email?: string | null;
-}): AppUserProfile {
-  return {
-    userId: input.id,
-    email: input.email ?? "",
-    fullName: null,
-    role: DEFAULT_APP_ROLE,
-    isActive: true,
-  };
-}
 
 export function mapAppUserProfileRow(row: AppUserProfileRow): AppUserProfile {
   return {

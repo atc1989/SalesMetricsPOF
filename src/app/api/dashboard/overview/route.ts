@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 import { AgentPerformance, SummaryStat } from "@/types/dashboard";
 import { SalesDataset } from "@/types/sales";
+import { toStringValue } from "@/lib/coerce";
 
 export const dynamic = "force-dynamic";
 
@@ -35,14 +36,6 @@ function toNumber(value: unknown, fallback = 0) {
   }
 
   return fallback;
-}
-
-function toStringValue(value: unknown): string | null {
-  if (typeof value === "string" && value.trim().length > 0) {
-    return value.trim();
-  }
-
-  return null;
 }
 
 function normalizeDashboardData(rows: unknown[]): SalesDataset {

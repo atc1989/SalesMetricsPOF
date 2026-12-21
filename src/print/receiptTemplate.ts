@@ -1,4 +1,4 @@
-import { formatDate, formatMoneyPHP, labelPaymentMethod } from "./format";
+import { escapeHtml, formatDate, formatMoneyPHP, labelPaymentMethod, toAmount } from "./format";
 
 export type ReceiptPaperWidth = "80mm" | "58mm";
 
@@ -56,15 +56,6 @@ const PAPER_CONFIG: Record<ReceiptPaperWidth, PaperConfig> = {
   }
 };
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
 function labelStatus(status?: string | null): string {
   switch (status) {
     case "draft":
@@ -82,11 +73,6 @@ function labelStatus(status?: string | null): string {
     default:
       return status || "-";
   }
-}
-
-function toAmount(value: number | string | null | undefined): number {
-  const amount = Number(value ?? 0);
-  return Number.isFinite(amount) ? amount : 0;
 }
 
 export function buildReceiptHtml(

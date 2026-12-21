@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { toNumber } from "@/lib/coerce";
 
 export const dynamic = "force-dynamic";
 
@@ -42,21 +43,6 @@ type DailySalesDetailRow = {
   marketing_tool: string | null;
   marketing_quantity: number | string | null;
 };
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return 0;
-}
 
 function toBoolean(value: unknown) {
   return value === true;

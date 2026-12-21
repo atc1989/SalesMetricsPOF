@@ -66,17 +66,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { type BadgeVariant, formatPeso, getDisplayValue } from "@/components/billingShared";
 
 type ExportType = "csv" | "xlsx" | "pdf";
-
-type BadgeVariant =
-  | "default"
-  | "secondary"
-  | "destructive"
-  | "outline"
-  | "success"
-  | "warning"
-  | "neutral";
 
 const tabs = [
   "All",
@@ -120,17 +112,6 @@ const formatStatus = (value: PcfTransactionStatus) => {
     default:
       return value;
   }
-};
-
-const formatPeso = (amount: number) =>
-  `₱${amount.toLocaleString("en-PH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-const getDisplayValue = (value?: string | null) => {
-  const normalized = (value ?? "").trim();
-  return normalized || "—";
 };
 
 const getStatusVariant = (status: PcfTransactionStatus): BadgeVariant => {

@@ -41,6 +41,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { type BadgeVariant } from "@/components/billingShared";
 
 type BudgetRow = {
   id: string;
@@ -56,15 +57,6 @@ type BudgetRow = {
   created_by: string;
   remarks?: string | null;
 };
-
-type BadgeVariant =
-  | "default"
-  | "secondary"
-  | "destructive"
-  | "outline"
-  | "success"
-  | "warning"
-  | "neutral";
 
 export function BudgetPage() {
   const [activeTab, setActiveTab] = useState("All");

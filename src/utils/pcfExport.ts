@@ -4,6 +4,7 @@ import autoTable from "jspdf-autotable";
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import type { PcfTransaction } from "../types/billing";
+import { formatDate, formatDateTime, toSentenceCase } from "./budgetExport";
 
 type ExportablePcfTransaction = Pick<
   PcfTransaction,
@@ -31,29 +32,6 @@ export type PcfExportFilterSummary = {
 type ExportMeta = {
   filterSummary?: PcfExportFilterSummary;
 };
-
-const formatDate = (value: string | undefined) => {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toISOString().slice(0, 10);
-};
-
-const formatDateTime = (value: Date) => {
-  const yyyy = value.getFullYear();
-  const mm = String(value.getMonth() + 1).padStart(2, "0");
-  const dd = String(value.getDate()).padStart(2, "0");
-  const hh = String(value.getHours()).padStart(2, "0");
-  const min = String(value.getMinutes()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
-};
-
-const toSentenceCase = (value: string) =>
-  value
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
-    .join(" ");
 
 const getDisplayValue = (value?: string | null) => {
   const normalized = (value ?? "").trim();

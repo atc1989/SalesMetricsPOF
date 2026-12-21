@@ -52,31 +52,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-
-interface PaymentBreakdown {
-  id: string;
-  payment_method: PaymentMethod;
-  category: string;
-  description: string;
-  amount: string;
-  bank_name: string;
-  bank_account_name: string;
-  bank_account_no: string;
-}
-
-const PRIORITY_OPTIONS = [
-  { value: "Urgent", label: "Urgent" },
-  { value: "High", label: "High" },
-  { value: "Standard", label: "Standard" },
-  { value: "Low", label: "Low" },
-] as const;
-
-const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
-  bank_transfer: "Bank Transfer",
-  check: "Check",
-  cash: "Cash",
-  other: "Other",
-};
+import { roundMoney } from "@/lib/coerce";
+import { type PaymentBreakdown, PRIORITY_OPTIONS, PAYMENT_METHOD_LABEL } from "@/components/billingShared";
 
 interface CategorySuggestionInputProps {
   value: string;
@@ -169,12 +146,6 @@ function CategorySuggestionInput({
       )}
     </div>
   );
-}
-
-function roundMoney(value: unknown) {
-  const amount = Number(value ?? 0);
-  if (!Number.isFinite(amount)) return 0;
-  return Math.round((amount + Number.EPSILON) * 100) / 100;
 }
 
 export function CreateBudgetPage() {

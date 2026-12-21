@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { toNumber } from "@/lib/coerce";
 
 export const dynamic = "force-dynamic";
 
@@ -27,21 +28,6 @@ type SalesReportRow = {
   mode_of_payment_two: string | null;
   payment_type_two: string | null;
 };
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return 0;
-}
 
 export async function GET(request: NextRequest) {
   const dateFrom = request.nextUrl.searchParams.get("dateFrom");

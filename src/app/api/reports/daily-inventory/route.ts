@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
+import { toNumber } from "@/lib/coerce";
 
 export const dynamic = "force-dynamic";
 
@@ -50,21 +51,6 @@ type InventoryReportRow = {
   marketing_tool: string;
   marketing_quantity: number;
 };
-
-function toNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return parsed;
-    }
-  }
-
-  return 0;
-}
 
 function normalizeText(value: string | null, fallback = "") {
   const trimmed = value?.trim();

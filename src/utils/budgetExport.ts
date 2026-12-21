@@ -30,14 +30,14 @@ export function exportBudgets(budgets: ExportableBudget[], format: ExportFormat,
   throw new Error(`Unknown export format: ${format}`);
 }
 
-const formatDate = (value: string | undefined) => {
+export const formatDate = (value: string | undefined) => {
   if (!value) return "";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
   return d.toISOString().slice(0, 10);
 };
 
-const formatDateTime = (value: Date) => {
+export const formatDateTime = (value: Date) => {
   const yyyy = value.getFullYear();
   const mm = String(value.getMonth() + 1).padStart(2, "0");
   const dd = String(value.getDate()).padStart(2, "0");
@@ -46,7 +46,7 @@ const formatDateTime = (value: Date) => {
   return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 };
 
-const toSentenceCase = (value: string) =>
+export const toSentenceCase = (value: string) =>
   value
     .split(/[_\s-]+/)
     .filter(Boolean)

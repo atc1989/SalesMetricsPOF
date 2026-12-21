@@ -12,6 +12,7 @@ import {
   findVendorIdsForBudgetSearch,
   normalizeBudgetSearchTerm
 } from "./budgetSearchFilters";
+import { roundMoney } from "@/lib/coerce";
 
 export interface ListBudgetsParams {
   status?: BudgetStatus;
@@ -449,20 +450,6 @@ export async function listBudgetsForExport(params: ListBudgetsForExportParams) {
   };
 }
 
-export async function generateReferenceNo(requestDate?: string) {
-  const params = requestDate ? { p_request_date: requestDate } : {};
-  const { data, error } = await supabase.rpc("generate_reference_no", params);
-
-  if (error) {
-    return {
-      data: null as string | null,
-      error: mapDbError(error, "Failed to generate reference number.")
-    };
-  }
-
-  return { data: (data as string) || null, error: null as string | null };
-}
-
 export async function isReferenceNoTaken(referenceNo: string, excludeBillId?: string) {
   const value = referenceNo.trim();
   if (!value) return false;
@@ -575,12 +562,6 @@ export async function getBudgetById(id: string) {
     } as BudgetDetails,
     error: null as string | null
   };
-}
-
-function roundMoney(value: unknown) {
-  const amount = Number(value ?? 0);
-  if (!Number.isFinite(amount)) return 0;
-  return Math.round((amount + Number.EPSILON) * 100) / 100;
 }
 
 export interface CreateBillPayload {

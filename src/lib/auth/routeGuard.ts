@@ -3,15 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
   isPathAllowedForRole,
   normalizeAppRole,
-  type AppRole,
 } from "@/lib/auth/roles";
 import { getSupabaseAdminClient, getSupabaseServerClient } from "@/lib/supabase/server";
-
-export type RouteAuthContext = {
-  userId: string;
-  email: string;
-  role: AppRole;
-};
 
 export async function requireRouteAccess(request: NextRequest) {
   const serverClient = await getSupabaseServerClient();

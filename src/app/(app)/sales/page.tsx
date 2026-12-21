@@ -9,25 +9,13 @@ import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/Modal";
 import { AgentPerformance, TimeRange } from "@/types/dashboard";
-import { SalesDataset } from "@/types/sales";
-
-type SalesPerformanceResponse = {
-  success: boolean;
-  data?: SalesDataset;
-  message?: string;
-};
+import { SalesDataset, type SalesPerformanceResponse, emptyDataset } from "@/types/sales";
 
 type SalesSyncResponse = {
   success: boolean;
   message?: string;
   ggFetched?: number;
   upsertRangeCount?: number | null;
-};
-
-const emptyDataset: SalesDataset = {
-  label: "Sales API Dataset",
-  summary: [],
-  agents: [],
 };
 
 function toIsoDate(date: Date) {

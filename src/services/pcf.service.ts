@@ -5,6 +5,7 @@ import type {
   PcfTransaction,
   PcfTransactionStatus
 } from "../types/billing";
+import { roundMoney } from "@/lib/coerce";
 
 export interface CreatePcfTransactionPayload {
   date: string;
@@ -88,12 +89,6 @@ function createEmptySummary(): PcfSummary {
     totalOut: 0,
     endingBalance: 0
   };
-}
-
-function roundMoney(value: unknown) {
-  const amount = Number(value ?? 0);
-  if (!Number.isFinite(amount)) return 0;
-  return Math.round((amount + Number.EPSILON) * 100) / 100;
 }
 
 function normalizeText(value: string | null | undefined) {

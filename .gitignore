@@ -45,3 +45,6 @@ user-account-diff.json
 
 # vendor-account link report (contains member names)
 vendor-account-link.json
+
+# database dumps (hold personal data; keep local only)
+/supabase-backups/
