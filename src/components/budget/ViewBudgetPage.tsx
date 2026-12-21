@@ -11,8 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { VoidBudgetModal } from "./VoidBudgetModal";
-import { ApproveRejectModal } from "./ApproveRejectModal";
+import { BudgetActionModal } from "./BudgetActionModal";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { getUserDisplayName } from "@/lib/auth/userDisplayName";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
@@ -738,7 +737,8 @@ export function ViewBudgetPage() {
       </div>
 
       {/* Modals */}
-      <VoidBudgetModal
+      <BudgetActionModal
+        action="void"
         isOpen={isVoidModalOpen}
         onClose={() => setIsVoidModalOpen(false)}
         onConfirm={handleConfirmVoid}
@@ -765,7 +765,7 @@ export function ViewBudgetPage() {
         </p>
       </ConfirmDeleteDialog>
 
-      <ApproveRejectModal
+      <BudgetActionModal
         isOpen={approveRejectModal.isOpen}
         onClose={() => setApproveRejectModal({ isOpen: false, action: "approve" })}
         onConfirm={handleConfirmApproveReject}

@@ -61,3 +61,49 @@ export function DetailRow({
     </div>
   );
 }
+
+/** Reference / amount / payee box shown at the top of the approve, reject and void modals. */
+export function ModalSummary({
+  referenceLabel,
+  reference,
+  amountLabel,
+  amount,
+  payeeLabel,
+  payee,
+  children,
+}: {
+  referenceLabel: string;
+  reference: string;
+  amountLabel: string;
+  amount: number;
+  payeeLabel: string;
+  payee: string;
+  /** Optional fourth cell. Without it the payee spans both columns. */
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-md border bg-muted/40 p-4">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+        <div>
+          <div className="text-xs text-muted-foreground">{referenceLabel}</div>
+          <div className="font-medium">{reference}</div>
+        </div>
+        <div>
+          <div className="text-xs text-muted-foreground">{amountLabel}</div>
+          <div className="font-semibold tabular-nums">
+            ₱
+            {amount.toLocaleString("en-PH", {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
+          </div>
+        </div>
+        <div className={children ? undefined : "col-span-2"}>
+          <div className="text-xs text-muted-foreground">{payeeLabel}</div>
+          <div className="font-medium">{payee}</div>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

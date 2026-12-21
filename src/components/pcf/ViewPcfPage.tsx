@@ -5,8 +5,7 @@ import { useRouter, useParams } from "next/navigation";
 import { Ban, BadgeCheck, CheckCircle2, Edit2, Loader2, ShieldAlert, ShieldCheck, Trash2, Wallet, WalletMinimal } from "lucide-react";
 import { notify } from "@/lib/notify";
 
-import { PcfApproveRejectModal } from "./PcfApproveRejectModal";
-import { PcfVoidModal } from "./PcfVoidModal";
+import { PcfConfirmModal } from "./PcfConfirmModal";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 import {
   deletePcfTransaction,
@@ -501,7 +500,8 @@ export function ViewPcfPage() {
       </div>
 
       {/* Modals */}
-      <PcfVoidModal
+      <PcfConfirmModal
+        action="void"
         isOpen={isVoidModalOpen}
         onClose={() => setIsVoidModalOpen(false)}
         onConfirm={handleConfirmVoid}
@@ -528,7 +528,7 @@ export function ViewPcfPage() {
         </div>
       </ConfirmDeleteDialog>
 
-      <PcfApproveRejectModal
+      <PcfConfirmModal
         isOpen={approveRejectModal.isOpen}
         onClose={() => setApproveRejectModal({ isOpen: false, action: "approve" })}
         onConfirm={handleConfirmApproveReject}

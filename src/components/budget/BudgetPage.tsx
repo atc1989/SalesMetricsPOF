@@ -1,12 +1,11 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Download, FileText, Loader2, Plus, Search, SearchX } from "lucide-react";
+import { AlertCircle, Download, FileText, Plus, SearchX } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { getUserDisplayName } from "@/lib/auth/userDisplayName";
 import { listBudgets, listBudgetsForExport } from "@/services/budget.service";
-import type { BudgetStatus } from "@/types/billing";
 import {
   exportBudgetsToCSV,
   exportBudgetsToExcel,
@@ -14,8 +13,6 @@ import {
 } from "@/utils/budgetExport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import {
   Empty,
@@ -26,14 +23,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
-import { Skeleton } from "@/components/ui/skeleton";
-import { DataPagination } from "@/components/ui/data-pagination";
-import { DatePicker } from "@/components/ui/date-picker";
-import {
   Table,
   TableBody,
   TableCell,
@@ -42,6 +31,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { type BadgeVariant } from "@/components/billingShared";
+import {
+  ExportButtons,
+  ListFilterBar,
+  ListTableCard,
+  formatStatus,
+  getStatusVariant,
+  useListFilters,
+  type ExportType,
+} from "@/components/BillingListParts";
 
 type BudgetRow = {
   id: string;
@@ -59,60 +57,17 @@ type BudgetRow = {
 };
 
 export function BudgetPage() {
-  const [activeTab, setActiveTab] = useState("All");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize] = useState(10);
+  const filters = useListFilters();
+  const { activeTab, statusFilter, searchQuery, dateFrom, dateTo, page, pageSize } = filters;
   const [totalCount, setTotalCount] = useState(0);
   const [budgets, setBudgets] = useState<BudgetRow[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<"csv" | "xlsx" | "pdf" | null>(null);
+  const [exporting, setExporting] = useState<ExportType | null>(null);
   const { user } = useAuth();
   const currentUserDisplayName = getUserDisplayName(user);
   const router = useRouter();
 
-  const tabs = ["All", "Draft", "Awaiting Approval", "Rejected", "Approved", "Paid", "Void"];
-
-  const statusFilter = useMemo<BudgetStatus | undefined>(() => {
-    switch (activeTab) {
-      case "Draft":
-        return "draft";
-      case "Awaiting Approval":
-        return "awaiting_approval";
-      case "Rejected":
-        return "rejected";
-      case "Approved":
-        return "approved";
-      case "Paid":
-        return "paid";
-      case "Void":
-        return "void";
-      default:
-        return undefined;
-    }
-  }, [activeTab]);
-
-  const getStatusVariant = (status: string): BadgeVariant => {
-    switch (status) {
-      case "draft":
-        return "neutral";
-      case "awaiting_approval":
-        return "warning";
-      case "rejected":
-        return "destructive";
-      case "approved":
-        return "secondary";
-      case "paid":
-        return "success";
-      case "void":
-        return "outline";
-      default:
-        return "neutral";
-    }
-  };
 
   const getPriorityVariant = (priority: string): BadgeVariant => {
     switch (priority) {
@@ -129,24 +84,6 @@ export function BudgetPage() {
     }
   };
 
-  const formatStatus = (status: string) => {
-    switch (status) {
-      case "draft":
-        return "Draft";
-      case "awaiting_approval":
-        return "Awaiting Approval";
-      case "rejected":
-        return "Rejected";
-      case "approved":
-        return "Approved";
-      case "paid":
-        return "Paid";
-      case "void":
-        return "Void";
-      default:
-        return status;
-    }
-  };
 
   const formatPriority = (priority: string) => {
     switch (priority) {
@@ -250,7 +187,6 @@ export function BudgetPage() {
     };
   }, [statusFilter, searchQuery, dateFrom, dateTo, page, pageSize]);
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   const fetchBudgetsForExport = async () => {
     const result = await listBudgetsForExport({
@@ -276,7 +212,7 @@ export function BudgetPage() {
     return filters.length ? filters.join(" | ") : "All records";
   };
 
-  const handleExport = async (type: "csv" | "xlsx" | "pdf") => {
+  const handleExport = async (type: ExportType) => {
     setExporting(type);
     try {
       const exportBudgets = await fetchBudgetsForExport();
@@ -307,51 +243,7 @@ export function BudgetPage() {
           <p className="text-sm text-muted-foreground">View and manage payment requests</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleExport("csv")}
-            disabled={exporting !== null}
-          >
-            {exporting === "csv" ? (
-              <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-                Exporting…
-              </>
-            ) : (
-              "CSV"
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleExport("xlsx")}
-            disabled={exporting !== null}
-          >
-            {exporting === "xlsx" ? (
-              <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-                Exporting…
-              </>
-            ) : (
-              "Excel"
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleExport("pdf")}
-            disabled={exporting !== null}
-          >
-            {exporting === "pdf" ? (
-              <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-                Exporting…
-              </>
-            ) : (
-              "PDF"
-            )}
-          </Button>
+          <ExportButtons exporting={exporting} onExport={handleExport} />
           <Button onClick={() => router.push("/budget/new")}>
             <Plus data-icon="inline-start" />
             New Budget
@@ -359,202 +251,109 @@ export function BudgetPage() {
         </div>
       </div>
 
-      {/* Status Tabs */}
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          setActiveTab(value);
-          setPage(1);
-        }}
-      >
-        <TabsList className="flex flex-wrap">
-          {tabs.map((tab) => (
-            <TabsTrigger key={tab} value={tab}>
-              {tab}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-
-      {/* Filters */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
-            <div className="lg:col-span-2">
-              <InputGroup>
-                <InputGroupAddon>
-                  <Search />
-                </InputGroupAddon>
-                <InputGroupInput
-                  placeholder="Search by vendor, reference, or purpose summary"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setPage(1);
-                  }}
-                />
-              </InputGroup>
-            </div>
-            <DatePicker
-              value={dateFrom}
-              onChange={(value) => {
-                setDateFrom(value);
-                setPage(1);
-              }}
-              placeholder="From"
-            />
-            <DatePicker
-              value={dateTo}
-              onChange={(value) => {
-                setDateTo(value);
-                setPage(1);
-              }}
-              placeholder="To"
-            />
-            <div className="flex items-center">
-              <Button
-                variant="link"
-                className="px-0"
-                onClick={() => {
-                  setSearchQuery("");
-                  setDateFrom("");
-                  setDateTo("");
-                  setPage(1);
-                }}
-              >
-                Clear filters
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <ListFilterBar
+        filters={filters}
+        searchPlaceholder="Search by vendor, reference, or purpose summary"
+      />
 
       {/* Bills Table */}
-      {isLoading ? (
-        <Card>
-          <CardContent className="space-y-3 p-4">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-          </CardContent>
-        </Card>
-      ) : errorMessage ? (
-        <Card>
-          <CardContent className="py-16 text-center text-sm text-destructive">
-            {errorMessage}
-          </CardContent>
-        </Card>
-      ) : budgets.length > 0 ? (
-        <Card>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Reference No.</TableHead>
-                    <TableHead>Payee / Vendor</TableHead>
-                    <TableHead>Purpose Summary</TableHead>
-                    <TableHead>Payment Method</TableHead>
-                    <TableHead>Category</TableHead>
-                    <TableHead>Priority</TableHead>
-                    <TableHead className="text-right">Total Amount</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Requested By</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {budgets.map((budget) => (
-                    <TableRow key={budget.id}>
-                      <TableCell className="whitespace-nowrap text-sm">{budget.request_date}</TableCell>
-                      <TableCell className="font-medium">{budget.reference_no}</TableCell>
-                      <TableCell>{budget.vendor?.name || "—"}</TableCell>
-                      <TableCell className="max-w-xs text-sm text-muted-foreground">
-                        <span className="line-clamp-2">{budget.remarks || "—"}</span>
-                      </TableCell>
-                      <TableCell>
-                        {renderPaymentMethods(
-                          budget.payment_methods?.length
-                            ? budget.payment_methods
-                            : budget.payment_method
-                              ? [budget.payment_method]
-                              : [],
-                        )}
-                      </TableCell>
-                      <TableCell>{renderCategories(budget.categories)}</TableCell>
-                      <TableCell>
-                        <Badge variant={getPriorityVariant(budget.priority_level)}>
-                          {formatPriority(budget.priority_level)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right font-semibold">
-                        ₱
-                        {Number(budget.total_amount).toLocaleString("en-PH", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={getStatusVariant(budget.status)}>
-                          {formatStatus(budget.status)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {budget.created_by === user?.id
-                          ? currentUserDisplayName
-                          : budget.created_by}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="link"
-                          className="px-0"
-                          onClick={() => router.push(`/budget/${budget.id}`)}
-                        >
-                          View
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-
-            {/* Pagination */}
-            <div className="border-t px-4 py-3">
-              <DataPagination
-                page={page}
-                pageCount={totalPages}
-                onPageChange={setPage}
-                totalItems={totalCount}
-                pageSize={pageSize}
-                currentRangeCount={budgets.length}
-                itemLabel="results"
-              />
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FileText />
-            </EmptyMedia>
-            <EmptyTitle>No payment requests found</EmptyTitle>
-            <EmptyDescription>
-              Try adjusting your filters or create a new budget request.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => router.push("/budget/new")}>
-              <Plus data-icon="inline-start" />
-              Create New Budget
-            </Button>
-          </EmptyContent>
-        </Empty>
-      )}
+      <ListTableCard
+        isLoading={isLoading}
+        errorMessage={errorMessage}
+        filters={filters}
+        totalCount={totalCount}
+        rowCount={budgets.length}
+        empty={
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FileText />
+              </EmptyMedia>
+              <EmptyTitle>No payment requests found</EmptyTitle>
+              <EmptyDescription>
+                Try adjusting your filters or create a new budget request.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button onClick={() => router.push("/budget/new")}>
+                <Plus data-icon="inline-start" />
+                Create New Budget
+              </Button>
+            </EmptyContent>
+          </Empty>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Date</TableHead>
+              <TableHead>Reference No.</TableHead>
+              <TableHead>Payee / Vendor</TableHead>
+              <TableHead>Purpose Summary</TableHead>
+              <TableHead>Payment Method</TableHead>
+              <TableHead>Category</TableHead>
+              <TableHead>Priority</TableHead>
+              <TableHead className="text-right">Total Amount</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Requested By</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {budgets.map((budget) => (
+              <TableRow key={budget.id}>
+                <TableCell className="whitespace-nowrap text-sm">{budget.request_date}</TableCell>
+                <TableCell className="font-medium">{budget.reference_no}</TableCell>
+                <TableCell>{budget.vendor?.name || "—"}</TableCell>
+                <TableCell className="max-w-xs text-sm text-muted-foreground">
+                  <span className="line-clamp-2">{budget.remarks || "—"}</span>
+                </TableCell>
+                <TableCell>
+                  {renderPaymentMethods(
+                    budget.payment_methods?.length
+                      ? budget.payment_methods
+                      : budget.payment_method
+                        ? [budget.payment_method]
+                        : [],
+                  )}
+                </TableCell>
+                <TableCell>{renderCategories(budget.categories)}</TableCell>
+                <TableCell>
+                  <Badge variant={getPriorityVariant(budget.priority_level)}>
+                    {formatPriority(budget.priority_level)}
+                  </Badge>
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-semibold">
+                  ₱
+                  {Number(budget.total_amount).toLocaleString("en-PH", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </TableCell>
+                <TableCell>
+                  <Badge variant={getStatusVariant(budget.status)}>
+                    {formatStatus(budget.status)}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-sm">
+                  {budget.created_by === user?.id
+                    ? currentUserDisplayName
+                    : budget.created_by}
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    variant="link"
+                    className="px-0"
+                    onClick={() => router.push(`/budget/${budget.id}`)}
+                  >
+                    View
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ListTableCard>
     </div>
   );
 }

@@ -5,10 +5,8 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   FileText,
-  Loader2,
   Plus,
   Scale,
-  Search,
   Wallet,
 } from "lucide-react";
 import { AlertCircle, Download, SearchX } from "lucide-react";
@@ -21,7 +19,6 @@ import {
 import type {
   PcfSummary,
   PcfTransaction,
-  PcfTransactionStatus,
   PcfTransactionType,
 } from "@/types/billing";
 import {
@@ -40,7 +37,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import {
   Empty,
@@ -51,14 +47,6 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
-import { Skeleton } from "@/components/ui/skeleton";
-import { DataPagination } from "@/components/ui/data-pagination";
-import { DatePicker } from "@/components/ui/date-picker";
-import {
   Table,
   TableBody,
   TableCell,
@@ -67,20 +55,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { type BadgeVariant, formatPeso, getDisplayValue } from "@/components/billingShared";
-
-type ExportType = "csv" | "xlsx" | "pdf";
-
-const tabs = [
-  "All",
-  "Draft",
-  "Awaiting Approval",
-  "Rejected",
-  "Approved",
-  "Paid",
-  "Void",
-] as const;
-
-type PcfTab = (typeof tabs)[number];
+import {
+  ExportButtons,
+  ListFilterBar,
+  ListTableCard,
+  formatStatus,
+  getStatusVariant,
+  useListFilters,
+  type ExportType,
+} from "@/components/BillingListParts";
 
 const formatTransactionType = (value: PcfTransactionType) => {
   switch (value) {
@@ -95,43 +78,6 @@ const formatTransactionType = (value: PcfTransactionType) => {
   }
 };
 
-const formatStatus = (value: PcfTransactionStatus) => {
-  switch (value) {
-    case "draft":
-      return "Draft";
-    case "awaiting_approval":
-      return "Awaiting Approval";
-    case "rejected":
-      return "Rejected";
-    case "approved":
-      return "Approved";
-    case "paid":
-      return "Paid";
-    case "void":
-      return "Void";
-    default:
-      return value;
-  }
-};
-
-const getStatusVariant = (status: PcfTransactionStatus): BadgeVariant => {
-  switch (status) {
-    case "draft":
-      return "neutral";
-    case "awaiting_approval":
-      return "warning";
-    case "rejected":
-      return "destructive";
-    case "approved":
-      return "secondary";
-    case "paid":
-      return "success";
-    case "void":
-      return "outline";
-    default:
-      return "neutral";
-  }
-};
 
 const getTypeVariant = (value: PcfTransactionType): BadgeVariant => {
   switch (value) {
@@ -147,12 +93,8 @@ const getTypeVariant = (value: PcfTransactionType): BadgeVariant => {
 };
 
 export function PcfPage() {
-  const [activeTab, setActiveTab] = useState<PcfTab>("All");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize] = useState(10);
+  const filters = useListFilters();
+  const { activeTab, statusFilter, searchQuery, dateFrom, dateTo, page, pageSize } = filters;
   const [totalCount, setTotalCount] = useState(0);
   const [transactions, setTransactions] = useState<PcfTransaction[]>([]);
   const [summary, setSummary] = useState<PcfSummary>({
@@ -166,24 +108,6 @@ export function PcfPage() {
   const [exporting, setExporting] = useState<ExportType | null>(null);
   const router = useRouter();
 
-  const statusFilter = useMemo<PcfTransactionStatus | undefined>(() => {
-    switch (activeTab) {
-      case "Draft":
-        return "draft";
-      case "Awaiting Approval":
-        return "awaiting_approval";
-      case "Rejected":
-        return "rejected";
-      case "Approved":
-        return "approved";
-      case "Paid":
-        return "paid";
-      case "Void":
-        return "void";
-      default:
-        return undefined;
-    }
-  }, [activeTab]);
 
   useEffect(() => {
     document.title = "Petty Cash Fund | GuildLedger";
@@ -254,7 +178,6 @@ export function PcfPage() {
     };
   }, [dateFrom, dateTo]);
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
   const fetchPcfForExport = async () => {
     const result = await listPcfTransactionsForExport({
@@ -391,51 +314,7 @@ export function PcfPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleExport("csv")}
-            disabled={exporting !== null}
-          >
-            {exporting === "csv" ? (
-              <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-                Exporting…
-              </>
-            ) : (
-              "CSV"
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleExport("xlsx")}
-            disabled={exporting !== null}
-          >
-            {exporting === "xlsx" ? (
-              <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-                Exporting…
-              </>
-            ) : (
-              "Excel"
-            )}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => handleExport("pdf")}
-            disabled={exporting !== null}
-          >
-            {exporting === "pdf" ? (
-              <>
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-                Exporting…
-              </>
-            ) : (
-              "PDF"
-            )}
-          </Button>
+          <ExportButtons exporting={exporting} onExport={handleExport} />
           <Button onClick={() => router.push("/pcf/new")}>
             <Plus data-icon="inline-start" />
             New PCV Entry
@@ -464,204 +343,108 @@ export function PcfPage() {
         })}
       </div>
 
-      {/* Status Tabs */}
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          setActiveTab(value as PcfTab);
-          setPage(1);
-        }}
-      >
-        <TabsList className="flex flex-wrap">
-          {tabs.map((tab) => (
-            <TabsTrigger key={tab} value={tab}>
-              {tab}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
-
-      {/* Filters */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
-            <div className="lg:col-span-2">
-              <InputGroup>
-                <InputGroupAddon>
-                  <Search />
-                </InputGroupAddon>
-                <InputGroupInput
-                  placeholder="Search by PCV No. or Payee"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setPage(1);
-                  }}
-                />
-              </InputGroup>
-            </div>
-            <DatePicker
-              value={dateFrom}
-              onChange={(value) => {
-                setDateFrom(value);
-                setPage(1);
-              }}
-              placeholder="From"
-            />
-            <DatePicker
-              value={dateTo}
-              onChange={(value) => {
-                setDateTo(value);
-                setPage(1);
-              }}
-              placeholder="To"
-            />
-            <div className="flex items-center">
-              <Button
-                variant="link"
-                className="px-0"
-                onClick={() => {
-                  setSearchQuery("");
-                  setDateFrom("");
-                  setDateTo("");
-                  setPage(1);
-                }}
-              >
-                Clear filters
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <ListFilterBar filters={filters} searchPlaceholder="Search by PCV No. or Payee" />
 
       {/* Transactions Table */}
-      {isLoading ? (
-        <Card>
-          <CardContent className="space-y-3 p-4">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-9 w-full" />
-          </CardContent>
-        </Card>
-      ) : errorMessage ? (
-        <Card>
-          <CardContent className="py-16 text-center text-sm text-destructive">
-            {errorMessage}
-          </CardContent>
-        </Card>
-      ) : transactions.length > 0 ? (
-        <Card>
-          <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>PCV No.</TableHead>
-                    <TableHead>Payee</TableHead>
-                    <TableHead>Invoice No.</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead className="text-right">In</TableHead>
-                    <TableHead className="text-right">Out</TableHead>
-                    <TableHead className="text-right">Balance</TableHead>
-                    <TableHead>Type</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {transactions.map((transaction) => (
-                    <TableRow key={transaction.id}>
-                      <TableCell className="whitespace-nowrap text-sm">
-                        {getDisplayValue(transaction.date)}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {getDisplayValue(transaction.pcv_number)}
-                      </TableCell>
-                      <TableCell>{getDisplayValue(transaction.payee)}</TableCell>
-                      <TableCell className="text-sm">
-                        {getDisplayValue(transaction.invoice_no)}
-                      </TableCell>
-                      <TableCell className="max-w-xs text-sm text-muted-foreground">
-                        <span className="line-clamp-2">
-                          {getDisplayValue(transaction.description)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right tabular-nums">
-                        {formatPeso(Number(transaction.amount_in ?? 0))}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right tabular-nums">
-                        {formatPeso(Number(transaction.amount_out ?? 0))}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">
-                        {formatPeso(Number(transaction.balance ?? 0))}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={getTypeVariant(transaction.transaction_type)}>
-                          {formatTransactionType(transaction.transaction_type)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col items-start gap-1">
-                          <Badge variant={getStatusVariant(transaction.status)}>
-                            {formatStatus(transaction.status)}
-                          </Badge>
-                          {transaction.status === "approved" &&
-                            transaction.is_liquidated && (
-                              <Badge variant="success">Liquidated</Badge>
-                            )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="link"
-                          className="px-0"
-                          onClick={() => router.push(`/pcf/${transaction.id}`)}
-                        >
-                          View
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-
-            {/* Pagination */}
-            <div className="border-t px-4 py-3">
-              <DataPagination
-                page={page}
-                pageCount={totalPages}
-                onPageChange={setPage}
-                totalItems={totalCount}
-                pageSize={pageSize}
-                currentRangeCount={transactions.length}
-                itemLabel="results"
-              />
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FileText />
-            </EmptyMedia>
-            <EmptyTitle>No petty cash transactions found</EmptyTitle>
-            <EmptyDescription>
-              Try adjusting your filters or create a new PCV entry.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => router.push("/pcf/new")}>
-              <Plus data-icon="inline-start" />
-              Create New PCV Entry
-            </Button>
-          </EmptyContent>
-        </Empty>
-      )}
+      <ListTableCard
+        isLoading={isLoading}
+        errorMessage={errorMessage}
+        filters={filters}
+        totalCount={totalCount}
+        rowCount={transactions.length}
+        empty={
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FileText />
+              </EmptyMedia>
+              <EmptyTitle>No petty cash transactions found</EmptyTitle>
+              <EmptyDescription>
+                Try adjusting your filters or create a new PCV entry.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button onClick={() => router.push("/pcf/new")}>
+                <Plus data-icon="inline-start" />
+                Create New PCV Entry
+              </Button>
+            </EmptyContent>
+          </Empty>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Date</TableHead>
+              <TableHead>PCV No.</TableHead>
+              <TableHead>Payee</TableHead>
+              <TableHead>Invoice No.</TableHead>
+              <TableHead>Description</TableHead>
+              <TableHead className="text-right">In</TableHead>
+              <TableHead className="text-right">Out</TableHead>
+              <TableHead className="text-right">Balance</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {transactions.map((transaction) => (
+              <TableRow key={transaction.id}>
+                <TableCell className="whitespace-nowrap text-sm">
+                  {getDisplayValue(transaction.date)}
+                </TableCell>
+                <TableCell className="font-medium">
+                  {getDisplayValue(transaction.pcv_number)}
+                </TableCell>
+                <TableCell>{getDisplayValue(transaction.payee)}</TableCell>
+                <TableCell className="text-sm">
+                  {getDisplayValue(transaction.invoice_no)}
+                </TableCell>
+                <TableCell className="max-w-xs text-sm text-muted-foreground">
+                  <span className="line-clamp-2">
+                    {getDisplayValue(transaction.description)}
+                  </span>
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right tabular-nums">
+                  {formatPeso(Number(transaction.amount_in ?? 0))}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right tabular-nums">
+                  {formatPeso(Number(transaction.amount_out ?? 0))}
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-right font-semibold tabular-nums">
+                  {formatPeso(Number(transaction.balance ?? 0))}
+                </TableCell>
+                <TableCell>
+                  <Badge variant={getTypeVariant(transaction.transaction_type)}>
+                    {formatTransactionType(transaction.transaction_type)}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-col items-start gap-1">
+                    <Badge variant={getStatusVariant(transaction.status)}>
+                      {formatStatus(transaction.status)}
+                    </Badge>
+                    {transaction.status === "approved" &&
+                      transaction.is_liquidated && (
+                        <Badge variant="success">Liquidated</Badge>
+                      )}
+                  </div>
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    variant="link"
+                    className="px-0"
+                    onClick={() => router.push(`/pcf/${transaction.id}`)}
+                  >
+                    View
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ListTableCard>
     </div>
   );
 }

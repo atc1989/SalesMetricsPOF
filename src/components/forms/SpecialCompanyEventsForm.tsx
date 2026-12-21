@@ -1,18 +1,16 @@
 "use client";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, Download, FolderOpen, Printer, Save, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { notify } from "@/lib/notify";
-import {
-  fetchRecentPrints,
-  fetchSubmissionById,
-  logPrint,
-  upsertSubmissionForPrint,
-  type RecentPrintRow,
-} from "@/services/formPrintTracking.service";
 import { RecentPrintsTable } from "./RecentPrintsTable";
+import {
+  FormBottomActions,
+  FormToolbar,
+  PrintMeta,
+  loadSavedForm,
+  printText,
+  usePrintTracking,
+  type EventFormProps,
+} from "./EventFormParts";
 import "./SpecialCompanyEventsForm.css";
 
 type StepDefinition = {
@@ -173,8 +171,6 @@ const normalizeSpecialCompanyEventsState = (value: unknown): FormState => {
 
 const mark = (done: boolean) => (done ? "x" : " ");
 
-const printText = (value: string) => value.trim() || "\u00A0";
-
 const formatPerson = (name: string, title: string) => {
   const cleanName = name.trim();
   const cleanTitle = title.trim();
@@ -184,23 +180,6 @@ const formatPerson = (name: string, title: string) => {
   return `${cleanName} (${cleanTitle})`;
 };
 
-type SpecialCompanyEventsFormProps = {
-  showBackButton?: boolean;
-  embedded?: boolean;
-  showToolbar?: boolean;
-  showPrintRoot?: boolean;
-  showActions?: boolean;
-  onRegisterActions?: (actions: {
-    getState: () => unknown;
-    setState: (state: unknown) => void;
-    resetState: () => void;
-    save?: () => void;
-    load?: () => void;
-    clear?: () => void;
-    print?: () => void;
-  }) => void;
-};
-
 export function SpecialCompanyEventsForm({
   showBackButton = true,
   embedded = false,
@@ -208,14 +187,9 @@ export function SpecialCompanyEventsForm({
   showPrintRoot = true,
   showActions = true,
   onRegisterActions,
-}: SpecialCompanyEventsFormProps) {
-  const router = useRouter();
+}: EventFormProps) {
   const [formState, setFormState] = useState<FormState>(initialState);
-  const [submissionId, setSubmissionId] = useState<string | null>(null);
-  const [referenceNo, setReferenceNo] = useState<string | null>(null);
-  const [printedAt, setPrintedAt] = useState<string | null>(null);
-  const [isPrinting, setIsPrinting] = useState(false);
-  const [recentPrints, setRecentPrints] = useState<RecentPrintRow[]>([]);
+  const tracking = usePrintTracking("SC");
 
   const steps = useMemo(() => formState.steps, [formState.steps]);
 
@@ -231,18 +205,10 @@ export function SpecialCompanyEventsForm({
     localStorage.setItem(storageKey, JSON.stringify(formState));
   };
 
-  const handleLoad = () => {
-    const saved = localStorage.getItem(storageKey);
-    if (!saved) {
-      window.alert("No saved data yet.");
-      return;
-    }
-    try {
-      setFormState(normalizeSpecialCompanyEventsState(JSON.parse(saved)));
-    } catch {
-      window.alert("No saved data yet.");
-    }
-  };
+  const handleLoad = () =>
+    loadSavedForm(storageKey, (saved) =>
+      setFormState(normalizeSpecialCompanyEventsState(JSON.parse(saved))),
+    );
 
   const handleClear = () => {
     if (!window.confirm("Clear this form?")) return;
@@ -250,49 +216,7 @@ export function SpecialCompanyEventsForm({
     localStorage.removeItem(storageKey);
   };
 
-  const loadRecentPrints = useCallback(async () => {
-    const result = await fetchRecentPrints({ formType: "SC" });
-    if (!result.error) setRecentPrints(result.data);
-  }, []);
-
-  const handlePrint = async () => {
-    if (isPrinting) return;
-    setIsPrinting(true);
-    const now = new Date().toLocaleString();
-    setPrintedAt(now);
-
-    try {
-      const upsert = await upsertSubmissionForPrint({
-        submissionId,
-        formType: "SC",
-        payload: formState as Record<string, unknown>,
-      });
-
-      if (upsert.error || !upsert.data) {
-        window.alert(upsert.error || "Failed to save print submission.");
-        return;
-      }
-
-      setSubmissionId(upsert.data.id);
-      setReferenceNo(upsert.data.reference_no);
-
-      const logResult = await logPrint({
-        submissionId: upsert.data.id,
-        formType: "SC",
-        referenceNo: upsert.data.reference_no,
-      });
-
-      if (logResult.error) {
-        window.alert(logResult.error);
-        return;
-      }
-
-      await loadRecentPrints();
-      window.print();
-    } finally {
-      setIsPrinting(false);
-    }
-  };
+  const handlePrint = () => tracking.print(formState as Record<string, unknown>);
 
   useEffect(() => {
     onRegisterActions?.({
@@ -306,37 +230,16 @@ export function SpecialCompanyEventsForm({
     });
   }, [onRegisterActions, formState]);
 
-  useEffect(() => {
-    loadRecentPrints();
-  }, [loadRecentPrints]);
-
-  const handleLoadSubmission = async (id: string) => {
-    const result = await fetchSubmissionById(id);
-    if (result.error || !result.data) {
-      window.alert(result.error || "Failed to load submission.");
-      return;
-    }
-
-    setFormState(normalizeSpecialCompanyEventsState(result.data.payload));
-    setSubmissionId(result.data.id);
-    setReferenceNo(result.data.reference_no);
-    notify(FolderOpen, `Loaded ${result.data.reference_no}`);
-  };
+  const handleLoadSubmission = (id: string) =>
+    tracking.loadSubmission(id, (payload) =>
+      setFormState(normalizeSpecialCompanyEventsState(payload)),
+    );
 
   const printRoot =
     showPrintRoot && typeof document !== "undefined"
       ? createPortal(
           <div id="print-root" className="print-only">
-            <div className="print-section">
-              <div className="print-line">
-                <span className="print-label">Reference No:</span>
-                <span className="print-value">{referenceNo ?? "\u2014"}</span>
-              </div>
-              <div className="print-line">
-                <span className="print-label">Date Printed:</span>
-                <span className="print-value">{printedAt ?? new Date().toLocaleString()}</span>
-              </div>
-            </div>
+            <PrintMeta referenceNo={tracking.referenceNo} printedAt={tracking.printedAt} />
             <div className="sce-print">
               <div className="sce-print-title print-title">
                 <div>SPECIAL COMPANY EVENTS</div>
@@ -410,20 +313,7 @@ export function SpecialCompanyEventsForm({
             embedded ? "sce-shell form-shell" : "sce-shell form-shell max-w-[1100px] mx-auto px-4 md:px-6 py-6 md:py-8"
           }
         >
-          {showToolbar && (
-            <div className="form-toolbar no-print">
-              {showBackButton ? (
-                <div className="form-toolbar__left">
-                  <Button variant="outline" size="sm" className="no-print" onClick={() => router.push("/event-forms")}>
-                    <ArrowLeft data-icon="inline-start" />
-                    Back to Forms
-                  </Button>
-                </div>
-              ) : (
-                <div />
-              )}
-            </div>
-          )}
+          {showToolbar && <FormToolbar showBackButton={showBackButton} />}
 
           <div className="screen-form no-print form-screen">
             <div className="form-screen__body">
@@ -524,31 +414,17 @@ export function SpecialCompanyEventsForm({
               </div>
             </div>
 
-              <RecentPrintsTable formType="SC" rows={recentPrints} onLoad={handleLoadSubmission} />
+              <RecentPrintsTable formType="SC" rows={tracking.recentPrints} onLoad={handleLoadSubmission} />
             </div>
 
             {showActions ? (
-              <div className="form-actions-bottom no-print">
-                <Button variant="outline" size="sm" className="no-print" onClick={handleSave}>
-                  <Save className="form-btn__icon" />
-                  Save
-                </Button>
-                <Button variant="outline" size="sm" className="no-print" onClick={handleLoad}>
-                  <Download className="form-btn__icon" />
-                  Load
-                </Button>
-                <Button variant="outline" size="sm" className="no-print" onClick={handleClear}>
-                  <Trash2 className="form-btn__icon" />
-                  Clear
-                </Button>
-                <Button variant="outline" size="sm" className="no-print" onClick={handlePrint} disabled={isPrinting}>
-                  <Printer className="form-btn__icon" />
-                  Print
-                </Button>
-                <span className="print-hint no-print">
-                  Disable Headers and Footers in the print dialog for best results.
-                </span>
-              </div>
+              <FormBottomActions
+                onSave={handleSave}
+                onLoad={handleLoad}
+                onClear={handleClear}
+                onPrint={handlePrint}
+                isPrinting={tracking.isPrinting}
+              />
             ) : null}
           </div>
 
