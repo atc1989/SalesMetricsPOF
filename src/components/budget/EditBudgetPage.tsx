@@ -1,27 +1,18 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
-import { Loader2, Plus, Trash2, Upload, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
-import {
-  getBudgetById,
-  updateBudget,
-  type ServiceError,
-} from "@/services/budget.service";
+import { getBudgetById, updateBudget } from "@/services/budget.service";
 import {
   deleteBudgetAttachments,
   uploadBudgetAttachments,
 } from "@/services/budgetAttachments.service";
-import { createVendor, listVendors } from "@/services/vendors.service";
+import { createVendor } from "@/services/vendors.service";
 import { confirmDiscardChanges } from "@/lib/alerts";
 import { useAuth } from "@/lib/auth/AuthContext";
-import type {
-  BudgetAttachment,
-  PaymentMethod,
-  PriorityLevel,
-  Vendor,
-} from "@/types/billing";
+import type { BudgetAttachment, PaymentMethod } from "@/types/billing";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -49,28 +40,24 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
-import { roundMoney } from "@/lib/coerce";
-import { type BadgeVariant, type PaymentBreakdown, PRIORITY_OPTIONS, PAYMENT_METHOD_LABEL } from "@/components/billingShared";
+import { type BadgeVariant } from "@/components/billingShared";
+import {
+  AttachmentDropzone,
+  AttachmentRow,
+  BreakdownEditor,
+  PRF_TAKEN_MESSAGE,
+  PRIORITY_MAP,
+  PriorityField,
+  ReasonField,
+  VendorField,
+  isDuplicatePrfError,
+  toBreakdownPayload,
+  useBreakdowns,
+  useVendorPicker,
+  validateBreakdownLines,
+} from "@/components/budget/BudgetFormParts";
 
 const getStatusVariant = (status?: string | null): BadgeVariant => {
   switch (status) {
@@ -119,12 +106,8 @@ export function EditBudgetPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [BudgetStatus, setBudgetStatus] = useState<string | null>(null);
 
-  const [vendorInput, setVendorInput] = useState("");
-  const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
-  const [vendorOptions, setVendorOptions] = useState<Vendor[]>([]);
-  const [isVendorLoading, setIsVendorLoading] = useState(false);
-  const [showVendorMenu, setShowVendorMenu] = useState(false);
-  const vendorBoxRef = useRef<HTMLDivElement | null>(null);
+  const vendorPicker = useVendorPicker();
+  const { vendorInput, setVendorInput, selectedVendor, setSelectedVendor } = vendorPicker;
 
   const [referenceNumber, setReferenceNumber] = useState("");
   const [referenceError, setReferenceError] = useState<string | null>(null);
@@ -134,23 +117,11 @@ export function EditBudgetPage() {
   const [attachments, setAttachments] = useState<BudgetAttachment[]>([]);
   const [attachmentsToDelete, setAttachmentsToDelete] = useState<BudgetAttachment[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
-  const [isDragActive, setIsDragActive] = useState(false);
-  const [breakdowns, setBreakdowns] = useState<PaymentBreakdown[]>([]);
+  const lines = useBreakdowns([]);
+  const { breakdowns, setBreakdowns, totalAmount } = lines;
   const { user } = useAuth();
 
-  const priorityMap: Record<string, PriorityLevel> = useMemo(
-    () => ({
-      Urgent: "urgent",
-      High: "high",
-      Standard: "standard",
-      Low: "low",
-    }),
-    [],
-  );
-
   const canEdit = BudgetStatus !== null && BudgetStatus !== "paid";
-  const isDuplicatePrfError = (error: string | ServiceError | null | undefined) =>
-    typeof error === "object" && error?.code === "DUPLICATE_PRF";
 
   useEffect(() => {
     let isMounted = true;
@@ -223,102 +194,8 @@ export function EditBudgetPage() {
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [id, setVendorInput, setSelectedVendor, setBreakdowns]);
 
-  useEffect(() => {
-    let isMounted = true;
-    if (!vendorInput.trim()) {
-      setVendorOptions([]);
-      return;
-    }
-    setIsVendorLoading(true);
-    listVendors(vendorInput)
-      .then((result) => {
-        if (!isMounted) return;
-        if (result.error) setVendorOptions([]);
-        else setVendorOptions(result.data);
-      })
-      .finally(() => {
-        if (!isMounted) return;
-        setIsVendorLoading(false);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, [vendorInput]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (vendorBoxRef.current && !vendorBoxRef.current.contains(e.target as Node)) {
-        setShowVendorMenu(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  const addBreakdownLine = () => {
-    setBreakdowns([
-      ...breakdowns,
-      {
-        id: Date.now().toString(),
-        payment_method: "bank_transfer",
-        category: "",
-        description: "",
-        amount: "",
-        bank_name: "",
-        bank_account_name: "",
-        bank_account_no: "",
-      },
-    ]);
-  };
-  const removeBreakdownLine = (lineId: string) => {
-    if (breakdowns.length > 1) setBreakdowns(breakdowns.filter((b) => b.id !== lineId));
-  };
-  const updateBreakdown = (lineId: string, field: keyof PaymentBreakdown, value: string) => {
-    setBreakdowns(
-      breakdowns.map((b) => {
-        if (b.id !== lineId) return b;
-        if (field === "payment_method" && value !== "bank_transfer") {
-          return {
-            ...b,
-            payment_method: value as PaymentMethod,
-            bank_name: "",
-            bank_account_name: "",
-            bank_account_no: "",
-          };
-        }
-        return { ...b, [field]: value };
-      }),
-    );
-  };
-  const calculateTotal = () =>
-    roundMoney(breakdowns.reduce((sum, b) => sum + roundMoney(b.amount), 0));
-
-  const addFiles = (files: FileList | File[]) => {
-    const next = Array.from(files);
-    if (!next.length) return;
-    setNewFiles((prev) => [...prev, ...next]);
-  };
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files) return;
-    addFiles(e.target.files);
-    e.target.value = "";
-  };
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragActive(true);
-  };
-  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragActive(false);
-  };
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragActive(false);
-    if (!e.dataTransfer.files) return;
-    addFiles(e.dataTransfer.files);
-  };
   const removeAttachment = (index: number) => {
     const removed = attachments[index];
     if (removed) setAttachmentsToDelete((prev) => [...prev, removed]);
@@ -343,27 +220,9 @@ export function EditBudgetPage() {
       setErrorMessage("Request date is required.");
       return;
     }
-    if (breakdowns.length === 0) {
-      setErrorMessage("At least one breakdown line is required.");
-      return;
-    }
-    const missingBankDetails = breakdowns.some(
-      (b) =>
-        b.payment_method === "bank_transfer" &&
-        (!b.bank_name.trim() || !b.bank_account_name.trim() || !b.bank_account_no.trim()),
-    );
-    if (missingBankDetails) {
-      setErrorMessage(
-        "Bank name, account holder, and account number are required for Bank Transfer lines.",
-      );
-      return;
-    }
-    const hasInvalidAmount = breakdowns.some((b) => {
-      const parsed = parseFloat(b.amount);
-      return !Number.isFinite(parsed) || parsed <= 0;
-    });
-    if (hasInvalidAmount) {
-      setErrorMessage("All breakdown amounts must be greater than 0.");
+    const lineError = validateBreakdownLines(breakdowns);
+    if (lineError) {
+      setErrorMessage(lineError);
       return;
     }
     setErrorMessage(null);
@@ -378,7 +237,6 @@ export function EditBudgetPage() {
       }
       vendorId = vendorResult.data.id;
     }
-    const totalAmount = calculateTotal();
     if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
       setIsSaving(false);
       setErrorMessage("Total amount must be greater than 0.");
@@ -390,7 +248,7 @@ export function EditBudgetPage() {
         vendor_id: vendorId,
         reference_no: referenceNumber,
         request_date: requestDate,
-        priority_level: priorityMap[priority] || "standard",
+        priority_level: PRIORITY_MAP[priority] || "standard",
         payment_method: primaryPaymentMethod,
         bank_name: null,
         bank_account_name: null,
@@ -398,23 +256,13 @@ export function EditBudgetPage() {
         remarks: reasonForPayment || null,
         total_amount: totalAmount,
       },
-      breakdowns: breakdowns.map((b) => ({
-        payment_method: b.payment_method,
-        category: b.category.trim() || null,
-        description: b.description ? b.description : "",
-        amount: roundMoney(b.amount),
-        bank_name: b.payment_method === "bank_transfer" ? b.bank_name || null : null,
-        bank_account_name:
-          b.payment_method === "bank_transfer" ? b.bank_account_name || null : null,
-        bank_account_no:
-          b.payment_method === "bank_transfer" ? b.bank_account_no || null : null,
-      })),
+      breakdowns: toBreakdownPayload(breakdowns),
     };
     const result = await updateBudget(id, payload);
     if (result.error) {
       setIsSaving(false);
       if (isDuplicatePrfError(result.error)) {
-        setReferenceError("PRF already exists. Choose another or leave blank to auto-generate.");
+        setReferenceError(PRF_TAKEN_MESSAGE);
         return;
       }
       const message = typeof result.error === "string" ? result.error : result.error?.message;
@@ -492,7 +340,22 @@ export function EditBudgetPage() {
     );
   }
 
-  const totalAmount = calculateTotal();
+  const actionButtons = (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={handleCancel}
+        disabled={isSaving}
+      >
+        Cancel
+      </Button>
+      <Button type="submit" disabled={!canEdit || isSaving}>
+        {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
+        {isSaving ? "Saving…" : "Save Changes"}
+      </Button>
+    </>
+  );
 
   return (
     <form
@@ -534,20 +397,7 @@ export function EditBudgetPage() {
             <span className="font-medium text-foreground">{referenceNumber}</span>
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleCancel}
-            disabled={isSaving}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!canEdit || isSaving}>
-            {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-            {isSaving ? "Saving…" : "Save Changes"}
-          </Button>
-        </div>
+        <div className="flex flex-wrap items-center gap-2">{actionButtons}</div>
       </div>
 
       {/* Read-only banner */}
@@ -578,48 +428,7 @@ export function EditBudgetPage() {
           <CardContent>
             <FieldGroup>
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                <Field>
-                  <FieldLabel htmlFor="vendor">
-                    Vendor / Payee<span className="text-destructive"> *</span>
-                  </FieldLabel>
-                  <div ref={vendorBoxRef} className="relative">
-                    <Input
-                      id="vendor"
-                      value={vendorInput}
-                      onChange={(e) => {
-                        setVendorInput(e.target.value);
-                        setSelectedVendor(null);
-                        setShowVendorMenu(true);
-                      }}
-                      onFocus={() => setShowVendorMenu(true)}
-                      placeholder="Select or type vendor name"
-                      autoComplete="off"
-                      required
-                    />
-                    {showVendorMenu && !selectedVendor && vendorOptions.length > 0 && (
-                      <div className="absolute z-20 mt-1 max-h-48 w-full overflow-auto rounded-md border bg-popover p-1 shadow-md">
-                        {vendorOptions.map((vendor) => (
-                          <button
-                            type="button"
-                            key={vendor.id}
-                            onClick={() => {
-                              setSelectedVendor(vendor);
-                              setVendorInput(vendor.name);
-                              setVendorOptions([]);
-                              setShowVendorMenu(false);
-                            }}
-                            className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                          >
-                            {vendor.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <FieldDescription>
-                    {isVendorLoading ? "Searching vendors…" : "Existing match will be linked."}
-                  </FieldDescription>
-                </Field>
+                <VendorField picker={vendorPicker} idleHint="Existing match will be linked." />
 
                 <Field data-invalid={referenceError ? true : undefined}>
                   <FieldLabel htmlFor="reference">Reference Number</FieldLabel>
@@ -658,22 +467,7 @@ export function EditBudgetPage() {
                   />
                 </Field>
 
-                <Field>
-                  <FieldLabel>Priority Level</FieldLabel>
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={priority}
-                    onValueChange={(value) => value && setPriority(value)}
-                    className="justify-start"
-                  >
-                    {PRIORITY_OPTIONS.map((option) => (
-                      <ToggleGroupItem key={option.value} value={option.value}>
-                        {option.label}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                </Field>
+                <PriorityField value={priority} onChange={setPriority} />
               </div>
             </FieldGroup>
           </CardContent>
@@ -686,163 +480,7 @@ export function EditBudgetPage() {
             <CardDescription>One line per payment method or category.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-48">Payment Method</TableHead>
-                    <TableHead className="w-40">Category</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead className="w-40 text-right">Amount (PHP)</TableHead>
-                    <TableHead className="w-12"></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {breakdowns.map((breakdown) => (
-                    <React.Fragment key={breakdown.id}>
-                      <TableRow>
-                        <TableCell>
-                          <Select
-                            value={breakdown.payment_method}
-                            onValueChange={(value) =>
-                              updateBreakdown(breakdown.id, "payment_method", value)
-                            }
-                          >
-                            <SelectTrigger className="w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {(Object.keys(PAYMENT_METHOD_LABEL) as PaymentMethod[]).map(
-                                (method) => (
-                                  <SelectItem key={method} value={method}>
-                                    {PAYMENT_METHOD_LABEL[method]}
-                                  </SelectItem>
-                                ),
-                              )}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            value={breakdown.category}
-                            onChange={(e) =>
-                              updateBreakdown(breakdown.id, "category", e.target.value)
-                            }
-                            placeholder="e.g., Food"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            value={breakdown.description}
-                            onChange={(e) =>
-                              updateBreakdown(breakdown.id, "description", e.target.value)
-                            }
-                            placeholder="Brief description"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            value={breakdown.amount}
-                            onChange={(e) =>
-                              updateBreakdown(breakdown.id, "amount", e.target.value)
-                            }
-                            placeholder="0.00"
-                            className="text-right tabular-nums"
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => removeBreakdownLine(breakdown.id)}
-                            disabled={breakdowns.length === 1}
-                            aria-label="Remove line"
-                            className="text-muted-foreground hover:text-destructive"
-                          >
-                            <Trash2 />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                      {breakdown.payment_method === "bank_transfer" && (
-                        <TableRow className="bg-muted/30 hover:bg-muted/30">
-                          <TableCell colSpan={5}>
-                            <FieldGroup>
-                              <div className="grid grid-cols-1 gap-4 px-2 py-2 md:grid-cols-3">
-                                <Field>
-                                  <FieldLabel>Bank Name</FieldLabel>
-                                  <Input
-                                    value={breakdown.bank_name}
-                                    onChange={(e) =>
-                                      updateBreakdown(
-                                        breakdown.id,
-                                        "bank_name",
-                                        e.target.value,
-                                      )
-                                    }
-                                    placeholder="BDO / BPI / Metrobank…"
-                                  />
-                                </Field>
-                                <Field>
-                                  <FieldLabel>Account Holder</FieldLabel>
-                                  <Input
-                                    value={breakdown.bank_account_name}
-                                    onChange={(e) =>
-                                      updateBreakdown(
-                                        breakdown.id,
-                                        "bank_account_name",
-                                        e.target.value,
-                                      )
-                                    }
-                                    placeholder="Full name as registered"
-                                  />
-                                </Field>
-                                <Field>
-                                  <FieldLabel>Account Number</FieldLabel>
-                                  <Input
-                                    value={breakdown.bank_account_no}
-                                    onChange={(e) =>
-                                      updateBreakdown(
-                                        breakdown.id,
-                                        "bank_account_no",
-                                        e.target.value,
-                                      )
-                                    }
-                                    placeholder="Account number"
-                                  />
-                                </Field>
-                              </div>
-                            </FieldGroup>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-
-            <Button type="button" variant="outline" size="sm" onClick={addBreakdownLine}>
-              <Plus data-icon="inline-start" />
-              Add Breakdown Line
-            </Button>
-
-            <Separator />
-
-            <div className="flex justify-end">
-              <div className="text-right">
-                <div className="text-xs text-muted-foreground">Total Amount</div>
-                <div className="text-2xl font-semibold tabular-nums">
-                  ₱
-                  {totalAmount.toLocaleString("en-PH", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </div>
-              </div>
-            </div>
+            <BreakdownEditor lines={lines} />
           </CardContent>
         </Card>
 
@@ -852,19 +490,7 @@ export function EditBudgetPage() {
             <CardTitle>Reason for Payment</CardTitle>
           </CardHeader>
           <CardContent>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="reason">Reason / Remarks</FieldLabel>
-                <Textarea
-                  id="reason"
-                  value={reasonForPayment}
-                  onChange={(e) => setReasonForPayment(e.target.value)}
-                  rows={5}
-                  placeholder="Brief explanation or supporting details…"
-                />
-                <FieldDescription>Optional. Visible on the printed receipt.</FieldDescription>
-              </Field>
-            </FieldGroup>
+            <ReasonField value={reasonForPayment} onChange={setReasonForPayment} />
           </CardContent>
         </Card>
 
@@ -880,80 +506,31 @@ export function EditBudgetPage() {
                 <p className="text-xs font-medium text-muted-foreground">Existing</p>
                 <ul className="flex flex-col gap-2">
                   {attachments.map((attachment, index) => (
-                    <li
+                    <AttachmentRow
                       key={attachment.id ?? index}
-                      className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm"
-                    >
-                      <span className="truncate">{attachment.file_name}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeAttachment(index)}
-                        aria-label="Remove attachment"
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        <X />
-                      </Button>
-                    </li>
+                      name={attachment.file_name}
+                      onRemove={() => removeAttachment(index)}
+                      removeLabel="Remove attachment"
+                    />
                   ))}
                 </ul>
               </div>
             )}
 
-            <div
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              className={cn(
-                "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-8 text-center transition-colors",
-                isDragActive ? "border-primary bg-primary/5" : "bg-muted/30",
-              )}
-            >
-              <div className="flex size-10 items-center justify-center rounded-lg bg-muted text-foreground">
-                <Upload className="size-4" />
-              </div>
-              <div className="text-sm">
-                <label
-                  htmlFor="file-upload"
-                  className="cursor-pointer font-medium text-primary underline-offset-4 hover:underline"
-                >
-                  Click to upload
-                </label>{" "}
-                <span className="text-muted-foreground">or drag and drop</span>
-              </div>
-              <p className="text-xs text-muted-foreground">PDF, JPG, PNG (max 10MB each)</p>
-              <input
-                id="file-upload"
-                type="file"
-                multiple
-                accept=".pdf,.jpg,.jpeg,.png"
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </div>
+            <AttachmentDropzone onFiles={(files) => setNewFiles((prev) => [...prev, ...files])} />
 
             {newFiles.length > 0 && (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">New</p>
                 <ul className="flex flex-col gap-2">
                   {newFiles.map((file, index) => (
-                    <li
+                    <AttachmentRow
                       key={index}
-                      className="flex items-center justify-between rounded-md border bg-primary/5 px-3 py-2 text-sm"
-                    >
-                      <span className="truncate">{file.name}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeNewFile(index)}
-                        aria-label="Remove file"
-                        className="text-muted-foreground hover:text-destructive"
-                      >
-                        <X />
-                      </Button>
-                    </li>
+                      name={file.name}
+                      onRemove={() => removeNewFile(index)}
+                      removeLabel="Remove file"
+                      isNew
+                    />
                   ))}
                 </ul>
               </div>
@@ -993,20 +570,7 @@ export function EditBudgetPage() {
       </fieldset>
 
       {/* Footer */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleCancel}
-          disabled={isSaving}
-        >
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!canEdit || isSaving}>
-          {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-          {isSaving ? "Saving…" : "Save Changes"}
-        </Button>
-      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">{actionButtons}</div>
     </form>
   );
 }

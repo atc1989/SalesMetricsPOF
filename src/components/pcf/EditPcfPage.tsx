@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { notify } from "@/lib/notify";
 
 import {
@@ -29,58 +29,23 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
-
-type EditPcfDraft = {
-  date: string;
-  pcvNo: string;
-  payee: string;
-  invoiceNo: string;
-  description: string;
-  amountIn: string;
-  amountOut: string;
-};
-
-const emptyDraft: EditPcfDraft = {
-  date: "",
-  pcvNo: "",
-  payee: "",
-  invoiceNo: "",
-  description: "",
-  amountIn: "",
-  amountOut: "",
-};
+import {
+  PcfAmountFields,
+  PcfDescriptionField,
+  PcfFormActions,
+  PcfReferenceFields,
+  emptyPcfDraft,
+  normalizePcfDraft,
+  toPcfPayload,
+  type PcfDraft,
+} from "@/components/pcf/PcfFormParts";
 
 const getDraftStorageKey = (id: string) => `pcf.editEntryDraft.${id}`;
 
-const normalizeDraft = (value: unknown): EditPcfDraft => {
-  if (!value || typeof value !== "object") return emptyDraft;
-  const parsed = value as Partial<EditPcfDraft>;
-  return {
-    date: typeof parsed.date === "string" ? parsed.date : "",
-    pcvNo: typeof parsed.pcvNo === "string" ? parsed.pcvNo : "",
-    payee: typeof parsed.payee === "string" ? parsed.payee : "",
-    invoiceNo: typeof parsed.invoiceNo === "string" ? parsed.invoiceNo : "",
-    description: typeof parsed.description === "string" ? parsed.description : "",
-    amountIn: typeof parsed.amountIn === "string" ? parsed.amountIn : "",
-    amountOut: typeof parsed.amountOut === "string" ? parsed.amountOut : "",
-  };
-};
-
-const mapTransactionToDraft = (transaction: PcfTransaction): EditPcfDraft => ({
+const mapTransactionToDraft = (transaction: PcfTransaction): PcfDraft => ({
   date: transaction.date ?? "",
   pcvNo: transaction.pcv_number ?? "",
   payee: transaction.payee ?? "",
@@ -94,7 +59,7 @@ export function EditPcfPage() {
   const params = useParams();
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id as string | undefined);
   const router = useRouter();
-  const [draft, setDraft] = useState<EditPcfDraft>(emptyDraft);
+  const [draft, setDraft] = useState<PcfDraft>(emptyPcfDraft);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -129,7 +94,7 @@ export function EditPcfPage() {
           ? window.sessionStorage.getItem(draftStorageKey)
           : null;
         if (savedDraft) {
-          setDraft(normalizeDraft(JSON.parse(savedDraft)));
+          setDraft(normalizePcfDraft(JSON.parse(savedDraft)));
           return;
         }
         setDraft(mapTransactionToDraft(result.data));
@@ -160,7 +125,7 @@ export function EditPcfPage() {
     window.sessionStorage.setItem(draftStorageKey, JSON.stringify(draft));
   }, [draft, draftStorageKey, loadedTransaction]);
 
-  const updateDraftField = (field: keyof EditPcfDraft, value: string) => {
+  const updateDraftField = (field: keyof PcfDraft, value: string) => {
     setDraft((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -179,15 +144,7 @@ export function EditPcfPage() {
     setErrorMessage(null);
     setIsSaving(true);
     try {
-      const result = await updatePcfTransaction(id, {
-        date: draft.date,
-        pcv_number: draft.pcvNo,
-        payee: draft.payee,
-        invoice_no: draft.invoiceNo,
-        description: draft.description,
-        amount_in: Number(draft.amountIn || 0),
-        amount_out: Number(draft.amountOut || 0),
-      });
+      const result = await updatePcfTransaction(id, toPcfPayload(draft));
       if (result.error || !result.data) {
         setErrorMessage(result.error || "Failed to update petty cash transaction.");
         return;
@@ -284,13 +241,7 @@ export function EditPcfPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isSaving}>
-            {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-            {isSaving ? "Saving…" : "Save Changes"}
-          </Button>
+          <PcfFormActions isSaving={isSaving} onCancel={handleCancel} saveLabel="Save Changes" />
         </div>
       </div>
 
@@ -322,80 +273,15 @@ export function EditPcfPage() {
                 />
               </Field>
 
-              <Field>
-                <FieldLabel htmlFor="pcvNo">PCV No.</FieldLabel>
-                <Input
-                  id="pcvNo"
-                  value={draft.pcvNo}
-                  onChange={(e) => updateDraftField("pcvNo", e.target.value)}
-                  placeholder="Enter PCV number"
-                />
-              </Field>
+              <PcfReferenceFields draft={draft} onChange={updateDraftField} />
 
-              <Field>
-                <FieldLabel htmlFor="payee">Payee</FieldLabel>
-                <Input
-                  id="payee"
-                  value={draft.payee}
-                  onChange={(e) => updateDraftField("payee", e.target.value)}
-                  placeholder="Enter payee"
-                />
-              </Field>
+              <PcfDescriptionField
+                draft={draft}
+                onChange={updateDraftField}
+                className="md:col-span-2"
+              />
 
-              <Field>
-                <FieldLabel htmlFor="invoiceNo">Invoice No.</FieldLabel>
-                <Input
-                  id="invoiceNo"
-                  value={draft.invoiceNo}
-                  onChange={(e) => updateDraftField("invoiceNo", e.target.value)}
-                  placeholder="Enter invoice number"
-                />
-              </Field>
-
-              <Field className="md:col-span-2">
-                <FieldLabel htmlFor="description">Description</FieldLabel>
-                <Textarea
-                  id="description"
-                  value={draft.description}
-                  onChange={(e) => updateDraftField("description", e.target.value)}
-                  rows={4}
-                  placeholder="Enter description"
-                />
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="amountIn">Amount In</FieldLabel>
-                <InputGroup>
-                  <InputGroupAddon>₱</InputGroupAddon>
-                  <InputGroupInput
-                    id="amountIn"
-                    type="number"
-                    step="0.01"
-                    value={draft.amountIn}
-                    onChange={(e) => updateDraftField("amountIn", e.target.value)}
-                    placeholder="0.00"
-                    className="text-right tabular-nums"
-                  />
-                </InputGroup>
-                <FieldDescription>Replenishment or starting balance.</FieldDescription>
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="amountOut">Amount Out</FieldLabel>
-                <InputGroup>
-                  <InputGroupAddon>₱</InputGroupAddon>
-                  <InputGroupInput
-                    id="amountOut"
-                    type="number"
-                    step="0.01"
-                    value={draft.amountOut}
-                    onChange={(e) => updateDraftField("amountOut", e.target.value)}
-                    placeholder="0.00"
-                    className="text-right tabular-nums"
-                  />
-                </InputGroup>
-                <FieldDescription>Expense paid from the fund.</FieldDescription>
-              </Field>
+              <PcfAmountFields draft={draft} onChange={updateDraftField} />
             </div>
           </FieldGroup>
         </CardContent>
@@ -403,13 +289,7 @@ export function EditPcfPage() {
 
       {/* Footer */}
       <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
-        <Button type="button" variant="outline" onClick={handleCancel} disabled={isSaving}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={isSaving}>
-          {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-          {isSaving ? "Saving…" : "Save Changes"}
-        </Button>
+        <PcfFormActions isSaving={isSaving} onCancel={handleCancel} saveLabel="Save Changes" />
       </div>
     </form>
   );
