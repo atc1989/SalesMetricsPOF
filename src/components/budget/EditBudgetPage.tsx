@@ -14,8 +14,11 @@ import { confirmDiscardChanges } from "@/lib/alerts";
 import { useAuth } from "@/lib/auth/AuthContext";
 import type { BudgetAttachment, PaymentMethod } from "@/types/billing";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Alert } from "@/components/arc/alert/alert";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { PageShell } from "@/components/layout/PageShell";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -25,14 +28,8 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Card } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   Field,
   FieldDescription,
@@ -40,13 +37,12 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { type BadgeVariant } from "@/components/billingShared";
 import {
   AttachmentDropzone,
   AttachmentRow,
   BreakdownEditor,
+  FormSection,
   PRF_TAKEN_MESSAGE,
   PRIORITY_MAP,
   PriorityField,
@@ -58,50 +54,47 @@ import {
   useVendorPicker,
   validateBreakdownLines,
 } from "@/components/budget/BudgetFormParts";
+import { BudgetStatusBadge } from "@/components/budget/budgetStatus";
 
-const getStatusVariant = (status?: string | null): BadgeVariant => {
-  switch (status) {
-    case "draft":
-      return "neutral";
-    case "awaiting_approval":
-      return "warning";
-    case "rejected":
-      return "destructive";
-    case "approved":
-      return "secondary";
-    case "paid":
-      return "success";
-    case "void":
-      return "outline";
-    default:
-      return "neutral";
-  }
-};
-
-const formatStatus = (status: string | null) => {
-  switch (status) {
-    case "draft":
-      return "Draft";
-    case "awaiting_approval":
-      return "Awaiting Approval";
-    case "rejected":
-      return "Rejected";
-    case "approved":
-      return "Approved";
-    case "paid":
-      return "Paid";
-    case "void":
-      return "Void";
-    default:
-      return "—";
-  }
-};
+function EditBreadcrumb({ id, reference }: { id?: string; reference?: string }) {
+  return (
+    <Breadcrumb>
+      <BreadcrumbList>
+        <BreadcrumbItem>
+          <BreadcrumbLink asChild>
+            <Link href="/budget">Budget</Link>
+          </BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbSeparator />
+        {reference ? (
+          <>
+            <BreadcrumbItem>
+              <BreadcrumbLink asChild>
+                <Link href={`/budget/${id ?? ""}`}>{reference}</Link>
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem>
+              <BreadcrumbPage>Edit</BreadcrumbPage>
+            </BreadcrumbItem>
+          </>
+        ) : (
+          <BreadcrumbItem>
+            <BreadcrumbPage>Not found</BreadcrumbPage>
+          </BreadcrumbItem>
+        )}
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
 
 export function EditBudgetPage() {
   const params = useParams();
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id as string | undefined);
   const router = useRouter();
-  const [isLoading, setIsLoading] = useState(true);
+  // Loading until the record for the current id has come back.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const isLoading = Boolean(id) && loadedId !== id;
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [BudgetStatus, setBudgetStatus] = useState<string | null>(null);
@@ -122,15 +115,15 @@ export function EditBudgetPage() {
   const { user } = useAuth();
 
   const canEdit = BudgetStatus !== null && BudgetStatus !== "paid";
+  const [originalReference, setOriginalReference] = useState("");
 
   useEffect(() => {
+    document.title = originalReference ? `Edit ${originalReference} | GuildLedger` : "Edit request | GuildLedger";
+  }, [originalReference]);
+
+  useEffect(() => {
+    if (!id) return;
     let isMounted = true;
-    if (!id) {
-      setIsLoading(false);
-      setErrorMessage("Budget request not found.");
-      return;
-    }
-    setIsLoading(true);
     getBudgetById(id)
       .then((result) => {
         if (!isMounted) return;
@@ -143,6 +136,7 @@ export function EditBudgetPage() {
         setVendorInput(vendor.name);
         setSelectedVendor(vendor);
         setReferenceNumber(budget.reference_no);
+        setOriginalReference(budget.reference_no);
         setRequestDate(budget.request_date);
         setPriority(
           budget.priority_level === "urgent"
@@ -189,7 +183,7 @@ export function EditBudgetPage() {
       })
       .finally(() => {
         if (!isMounted) return;
-        setIsLoading(false);
+        setLoadedId(id);
       });
     return () => {
       isMounted = false;
@@ -300,59 +294,44 @@ export function EditBudgetPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-10 w-80" />
-        <Card>
-          <CardContent className="space-y-3 p-6">
-            <Skeleton className="h-6 w-1/3" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
-          </CardContent>
+        <EditBreadcrumb id={id} reference="Loading" />
+        <Card className="p-6">
+          <Skeleton lines={4} label="Loading payment request" />
+        </Card>
+        <Card className="p-6">
+          <Skeleton lines={5} label="Loading payment breakdown" />
         </Card>
       </div>
     );
   }
 
-  if (errorMessage && !BudgetStatus) {
+  if (!id || (errorMessage && !BudgetStatus)) {
     return (
       <div className="space-y-6">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink asChild>
-                <Link href="/budget">Bills</Link>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>Not found</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>Budget request not found</EmptyTitle>
-            <EmptyDescription>{errorMessage}</EmptyDescription>
-          </EmptyHeader>
-          <Button onClick={() => router.push("/budget")}>Back to Bills</Button>
-        </Empty>
+        <EditBreadcrumb />
+        <Card>
+          <EmptyState
+            title="Payment request not found"
+            description={errorMessage || "It may have been deleted. Go back to the list to find another."}
+            action={
+              <Button variant="outline" onClick={() => router.push("/budget")}>
+                Back to budget
+              </Button>
+            }
+          />
+        </Card>
       </div>
     );
   }
 
   const actionButtons = (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={handleCancel}
-        disabled={isSaving}
-      >
+      <Button type="button" variant="ghost" onClick={handleCancel} disabled={isSaving}>
         Cancel
       </Button>
       <Button type="submit" disabled={!canEdit || isSaving}>
         {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-        {isSaving ? "Saving…" : "Save Changes"}
+        <TextMorph>{isSaving ? "Saving" : "Save changes"}</TextMorph>
       </Button>
     </>
   );
@@ -365,73 +344,26 @@ export function EditBudgetPage() {
       }}
       className="space-y-6"
     >
-      {/* Breadcrumb */}
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/budget">Bills</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href={`/budget/${id ?? ""}`}>{referenceNumber}</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>Edit</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <EditBreadcrumb id={id} reference={originalReference} />
 
-      {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight">Edit Payment Request</h1>
-            <Badge variant={getStatusVariant(BudgetStatus)}>{formatStatus(BudgetStatus)}</Badge>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{referenceNumber}</span>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">{actionButtons}</div>
-      </div>
-
-      {/* Read-only banner */}
-      {!canEdit && (
-        <Alert variant="default">
-          <AlertTitle>Read-only</AlertTitle>
-          <AlertDescription>
-            This Budget is {formatStatus(BudgetStatus)} and can no longer be edited because it is paid.
-          </AlertDescription>
+      <PageShell
+        title={`Edit ${originalReference}`}
+        subtitle={canEdit ? "Changes apply when you save" : "Paid requests are locked and can't be edited"}
+        headerCenter={<BudgetStatusBadge status={BudgetStatus} />}
+        actions={actionButtons}
+      >
+        <Alert tone="danger" title="Couldn't save the request" open={Boolean(errorMessage)}>
+          {errorMessage ?? ""}
         </Alert>
-      )}
 
-      {/* Error */}
-      {errorMessage && (
-        <Alert variant="destructive">
-          <AlertTitle>Cannot save Budget</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      )}
-
-      <fieldset disabled={!canEdit || isSaving} className="space-y-6">
-        {/* Payee & Reference */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Payee & Reference</CardTitle>
-            <CardDescription>Vendor, reference number, request date, and priority.</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <fieldset disabled={!canEdit || isSaving} className="space-y-6">
+          <FormSection title="Payee and reference" description="Who gets paid, and when it was requested.">
             <FieldGroup>
               <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                <VendorField picker={vendorPicker} idleHint="Existing match will be linked." />
+                <VendorField picker={vendorPicker} idleHint="Pick an existing vendor or type a new name to add it." />
 
                 <Field data-invalid={referenceError ? true : undefined}>
-                  <FieldLabel htmlFor="reference">Reference Number</FieldLabel>
+                  <FieldLabel htmlFor="reference">Reference number</FieldLabel>
                   <Input
                     id="reference"
                     value={referenceNumber}
@@ -443,9 +375,7 @@ export function EditBudgetPage() {
                     disabled={!canEdit}
                     aria-invalid={referenceError ? true : undefined}
                   />
-                  <FieldDescription
-                    className={cn(referenceError && "text-destructive")}
-                  >
+                  <FieldDescription className={cn(referenceError && "text-destructive")}>
                     {referenceError
                       ? referenceError
                       : canEdit
@@ -456,54 +386,34 @@ export function EditBudgetPage() {
 
                 <Field>
                   <FieldLabel htmlFor="requestDate">
-                    Request Date<span className="text-destructive"> *</span>
+                    Request date<span className="text-destructive"> *</span>
                   </FieldLabel>
-                  <Input
+                  <DatePicker
                     id="requestDate"
-                    type="date"
                     value={requestDate}
-                    onChange={(e) => setRequestDate(e.target.value)}
-                    required
+                    onChange={setRequestDate}
+                    placeholder="Pick a date"
+                    disabled={!canEdit || isSaving}
                   />
                 </Field>
 
                 <PriorityField value={priority} onChange={setPriority} />
               </div>
             </FieldGroup>
-          </CardContent>
-        </Card>
+          </FormSection>
 
-        {/* Payment Breakdown */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Payment Breakdown</CardTitle>
-            <CardDescription>One line per payment method or category.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+          <FormSection title="Payment breakdown" description="One line per payment method or category.">
             <BreakdownEditor lines={lines} />
-          </CardContent>
-        </Card>
+          </FormSection>
 
-        {/* Reason for Payment */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Reason for Payment</CardTitle>
-          </CardHeader>
-          <CardContent>
+          <FormSection title="Reason for payment">
             <ReasonField value={reasonForPayment} onChange={setReasonForPayment} />
-          </CardContent>
-        </Card>
+          </FormSection>
 
-        {/* Attachments */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Attachments</CardTitle>
-            <CardDescription>PDF, JPG, PNG (max 10MB each).</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
+          <FormSection title="Attachments" description="Quotation, invoice or proof. PDF, JPG or PNG, up to 10 MB each.">
             {attachments.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">Existing</p>
+                <p className="text-sm text-muted-foreground">Saved</p>
                 <ul className="flex flex-col gap-2">
                   {attachments.map((attachment, index) => (
                     <AttachmentRow
@@ -521,7 +431,7 @@ export function EditBudgetPage() {
 
             {newFiles.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-medium text-muted-foreground">New</p>
+                <p className="text-sm text-muted-foreground">New</p>
                 <ul className="flex flex-col gap-2">
                   {newFiles.map((file, index) => (
                     <AttachmentRow
@@ -535,42 +445,11 @@ export function EditBudgetPage() {
                 </ul>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </FormSection>
+        </fieldset>
 
-        {/* Request & Approval Info */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Request & Approval</CardTitle>
-            <CardDescription>Read-only audit fields.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <FieldGroup>
-              <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
-                <Field data-disabled>
-                  <FieldLabel>Requested By</FieldLabel>
-                  <Input value="—" disabled />
-                </Field>
-                <Field data-disabled>
-                  <FieldLabel>Submitted Date</FieldLabel>
-                  <Input value={requestDate || "—"} disabled />
-                </Field>
-                <Field data-disabled>
-                  <FieldLabel>Checked By</FieldLabel>
-                  <Input value="—" disabled />
-                </Field>
-                <Field data-disabled>
-                  <FieldLabel>Approved By</FieldLabel>
-                  <Input value="—" disabled />
-                </Field>
-              </div>
-            </FieldGroup>
-          </CardContent>
-        </Card>
-      </fieldset>
-
-      {/* Footer */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">{actionButtons}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2 pb-4">{actionButtons}</div>
+      </PageShell>
     </form>
   );
 }

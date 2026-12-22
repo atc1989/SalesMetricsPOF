@@ -3,6 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
 import { cn } from "@/lib/utils"
+import { Button as ArcButton, type ButtonSize as ArcSize, type ButtonVariant as ArcVariant } from "@/components/arc/button/button"
 
 const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -38,6 +39,17 @@ const buttonVariants = cva(
   }
 )
 
+// shadcn API, Arc look: every <Button> in the app renders Arc's animated button.
+// ponytail: asChild, link and icon sizes have no Arc equivalent, so they keep the shadcn styles below.
+const arcVariant: Partial<Record<string, ArcVariant>> = {
+  default: "primary",
+  destructive: "danger",
+  outline: "secondary",
+  secondary: "secondary",
+  ghost: "ghost",
+}
+const arcSize: Partial<Record<string, ArcSize>> = { default: "md", xs: "sm", sm: "sm", lg: "lg" }
+
 function Button({
   className,
   variant = "default",
@@ -48,6 +60,25 @@ function Button({
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
   }) {
+  const mappedVariant = arcVariant[variant ?? "default"]
+  const mappedSize = arcSize[size ?? "default"]
+  if (!asChild && mappedVariant && mappedSize) {
+    // Arc's motion.button owns these drag/animation handlers; nothing in the app passes them.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { onDrag, onDragStart, onDragEnd, onAnimationStart, ...rest } = props
+    return (
+      <ArcButton
+        data-slot="button"
+        data-variant={variant}
+        data-size={size}
+        variant={mappedVariant}
+        size={mappedSize}
+        className={cn("gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4", className)}
+        {...rest}
+      />
+    )
+  }
+
   const Comp = asChild ? Slot.Root : "button"
 
   return (

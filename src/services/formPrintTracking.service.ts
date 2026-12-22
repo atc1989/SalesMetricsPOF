@@ -82,13 +82,15 @@ export type RecentPrintRow = {
   form_submissions?: { payload?: Record<string, unknown> } | Array<{ payload?: Record<string, unknown> }>;
 };
 
-export async function fetchRecentPrints({ formType, limit = 10 }: { formType: FormType; limit?: number }) {
-  const { data, error } = await supabase
+/** Latest print logs, newest first; every form type when `formType` is left out. */
+export async function fetchRecentPrints({ formType, limit = 10 }: { formType?: FormType; limit?: number }) {
+  let query = supabase
     .from("print_logs")
     .select("id, printed_at, reference_no, submission_id, form_type, form_submissions(payload)")
-    .eq("form_type", formType)
     .order("printed_at", { ascending: false })
     .limit(limit);
+  if (formType) query = query.eq("form_type", formType);
+  const { data, error } = await query;
 
   if (error) {
     return { data: [] as RecentPrintRow[], error: error.message };

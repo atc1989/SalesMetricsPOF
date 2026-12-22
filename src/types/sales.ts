@@ -13,7 +13,7 @@ export type SalesPerformanceResponse = {
 };
 
 export const emptyDataset: SalesDataset = {
-  label: "Sales API Dataset",
+  label: "Leader performance from GG sales and expenses",
   summary: [],
   agents: [],
 };

@@ -3,8 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronUp, LogOut, Vault } from "lucide-react";
+import { ChevronUp, LogOut } from "lucide-react";
 
+import { LogoMark } from "@/components/layout/LogoMark";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { getNavGroupsForRole, isNavLinkActive } from "@/components/layout/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -67,9 +68,7 @@ export function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" asChild>
               <Link href={homeHref}>
-                <div className="bg-primary text-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg">
-                  <Vault className="size-4" />
-                </div>
+                <LogoMark className="size-8!" />
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-semibold">SalesMetrics</span>
                   <span className="truncate text-xs text-muted-foreground">

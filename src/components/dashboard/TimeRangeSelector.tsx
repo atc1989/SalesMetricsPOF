@@ -1,9 +1,8 @@
 "use client";
 
+import { DateRangePicker, type DateRange } from "@/components/arc/date-range-picker/date-range-picker";
+import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { TimeRange } from "@/types/dashboard";
-import { Input } from "@/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
 
 type TimeRangeSelectorProps = {
   value: TimeRange;
@@ -12,14 +11,19 @@ type TimeRangeSelectorProps = {
   customEndDate: string;
   onCustomStartDateChange: (value: string) => void;
   onCustomEndDateChange: (value: string) => void;
+  /** Latest selectable day, ISO. */
+  maxDate?: string;
 };
 
 export const ranges: { label: string; value: TimeRange }[] = [
-  { label: "Daily", value: "daily" },
-  { label: "Weekly", value: "weekly" },
-  { label: "Monthly", value: "monthly" },
+  { label: "Today", value: "daily" },
+  { label: "7 days", value: "weekly" },
+  { label: "This month", value: "monthly" },
   { label: "Custom", value: "custom" },
 ];
+
+const toDate = (iso: string) => new Date(`${iso}T00:00:00`);
+const toIso = (date: Date) => date.toLocaleDateString("en-CA");
 
 export function TimeRangeSelector({
   value,
@@ -28,63 +32,31 @@ export function TimeRangeSelector({
   customEndDate,
   onCustomStartDateChange,
   onCustomEndDateChange,
+  maxDate,
 }: TimeRangeSelectorProps) {
-  const isCustom = value === "custom";
+  const range: DateRange | null =
+    customStartDate && customEndDate ? { start: toDate(customStartDate), end: toDate(customEndDate) } : null;
 
   return (
-    <div className="w-full lg:w-auto">
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
-          value={value}
-          onValueChange={(v) => v && onChange(v as TimeRange)}
-        >
-          {ranges.map((range) => (
-            <ToggleGroupItem key={range.value} value={range.value}>
-              {range.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-
-        <div className="h-8 w-[330px] overflow-hidden sm:w-[360px]">
-          <div
-            aria-hidden={!isCustom}
-            className={cn(
-              "flex h-8 items-center gap-2 transition-all duration-200 ease-out",
-              isCustom
-                ? "pointer-events-auto translate-y-0 opacity-100"
-                : "pointer-events-none translate-y-1 opacity-0",
-            )}
-          >
-            <label htmlFor="custom-start-date" className="inline-flex items-center gap-1.5">
-              <span className="text-[10px] font-medium tracking-wide text-muted-foreground">
-                FROM
-              </span>
-              <Input
-                id="custom-start-date"
-                type="date"
-                value={customStartDate}
-                onChange={(event) => onCustomStartDateChange(event.target.value)}
-                className="h-8 w-[145px]"
-              />
-            </label>
-            <label htmlFor="custom-end-date" className="inline-flex items-center gap-1.5">
-              <span className="text-[10px] font-medium tracking-wide text-muted-foreground">
-                TO
-              </span>
-              <Input
-                id="custom-end-date"
-                type="date"
-                value={customEndDate}
-                onChange={(event) => onCustomEndDateChange(event.target.value)}
-                className="h-8 w-[145px]"
-              />
-            </label>
-          </div>
-        </div>
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <SegmentedControl
+        label="Time range"
+        value={value}
+        onValueChange={(next) => onChange(next as TimeRange)}
+        options={ranges}
+      />
+      {value === "custom" ? (
+        <DateRangePicker
+          label="Custom range"
+          value={range}
+          onChange={(next) => {
+            onCustomStartDateChange(toIso(next.start));
+            onCustomEndDateChange(toIso(next.end));
+          }}
+          maxDate={maxDate ? toDate(maxDate) : undefined}
+          locale="en-PH"
+        />
+      ) : null}
     </div>
   );
 }

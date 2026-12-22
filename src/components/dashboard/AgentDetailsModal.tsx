@@ -1,5 +1,12 @@
+"use client";
+
+import { Avatar } from "@/components/arc/avatar/avatar";
+import { Badge } from "@/components/arc/badge/badge";
+import { Drawer, DrawerContent, useDrawerItem } from "@/components/arc/drawer/drawer";
+import { Progress } from "@/components/arc/progress/progress";
+import { Sparkline } from "@/components/arc/sparkline/sparkline";
 import { AgentPerformance } from "@/types/dashboard";
-import { Modal } from "@/components/ui/Modal";
+import { count, peso, performanceTone, shortDate } from "./format";
 
 type AgentDetailsModalProps = {
   agent: AgentPerformance | null;
@@ -7,109 +14,77 @@ type AgentDetailsModalProps = {
   onClose: () => void;
 };
 
-type AgentOverallSummary = {
-  expenses: string;
-  targetRatio: string;
-  actualRatio: string;
-  bottlesSold: string;
-  memberCount: string;
-  activeMembers: string;
-  performance: string;
-};
+const ratio = (value?: number) => `${(value ?? 0).toLocaleString("en-PH", { maximumFractionDigits: 2 })}:1`;
 
-const overallSummaryByAgentId: Record<string, AgentOverallSummary> = {
-  s1: {
-    expenses: "₱0.0",
-    targetRatio: "30:1",
-    actualRatio: "4,189,800,000.0:1",
-    bottlesSold: "162",
-    memberCount: "2513",
-    activeMembers: "47",
-    performance: "13,966,000,000.0%",
-  },
-  s2: {
-    expenses: "₱0.0",
-    targetRatio: "28:1",
-    actualRatio: "3,250,700,000.0:1",
-    bottlesSold: "149",
-    memberCount: "2310",
-    activeMembers: "43",
-    performance: "11,609,642,857.1%",
-  },
-  s3: {
-    expenses: "₱0.0",
-    targetRatio: "24:1",
-    actualRatio: "2,880,000,000.0:1",
-    bottlesSold: "136",
-    memberCount: "2054",
-    activeMembers: "38",
-    performance: "12,000,000,000.0%",
-  },
-};
-
-function formatPeso(value: number) {
-  return `₱${value.toLocaleString()}.0`;
-}
-
+// Leader details in a side drawer. Keeps the last leader on screen while the panel slides out.
 export function AgentDetailsModal({ agent, rank, onClose }: AgentDetailsModalProps) {
-  const agentSummary = agent ? overallSummaryByAgentId[agent.id] : null;
+  const shown = useDrawerItem(agent);
+  const status = performanceTone(shown?.conversionRate ?? 0);
+  const trend = shown?.trend ?? [];
+  const facts: [string, string][] = shown
+    ? [
+        ["Sales", peso(shown.sales)],
+        ["Expenses", peso(shown.expenses ?? 0)],
+        ["Target ratio", ratio(shown.targetRatio)],
+        ["Actual ratio", ratio(shown.actualRatio)],
+        ["Sales needed for target", peso(shown.target)],
+        ["Bottles", count(shown.bottles ?? 0)],
+        ["Members", count(shown.memberCount ?? 0)],
+        ["Active members", count(shown.activeMembers ?? 0)],
+        ["New members", count(shown.newMembers ?? 0)],
+      ]
+    : [];
 
   return (
-    <Modal
-      isOpen={Boolean(agent)}
-      title="Overall Summary"
-      onClose={onClose}
-      panelClassName="max-w-3xl"
-      headerClassName="bg-foreground"
-      titleClassName="text-white"
-      closeButtonContent="×"
-      closeButtonClassName="text-xl text-white hover:bg-foreground"
-      closeButtonAriaLabel="Close agent details"
-    >
-      {agent ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Rank Number</p>
-            <p className="mt-1 font-semibold text-foreground">#{rank ?? "-"}</p>
+    <Drawer open={Boolean(agent)} onOpenChange={(open) => (open ? null : onClose())}>
+      <DrawerContent
+        side="right"
+        title={shown?.name ?? "Leader"}
+        description={`Rank ${rank ?? shown?.rank ?? "-"} by performance against the target ratio`}
+      >
+        {shown ? (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <Avatar name={shown.name} size="lg" />
+                <div>
+                  <p className="font-medium">{shown.name}</p>
+                  <p className="text-sm text-muted-foreground tabular-nums">
+                    {shown.conversionRate.toLocaleString("en-PH", { maximumFractionDigits: 1 })}% performance
+                  </p>
+                </div>
+              </div>
+              <Badge tone={status.tone} dot>
+                {status.label}
+              </Badge>
+            </div>
+
+            {trend.length >= 2 ? (
+              <Sparkline
+                label="Daily sales"
+                value={peso(shown.sales)}
+                data={trend.map((day) => day.sales)}
+                labels={trend.map((day) => shortDate(day.date))}
+                formatValue={(value) => peso(value)}
+                tone={status.tone === "success" ? "success" : "accent"}
+                width={400}
+                height={72}
+              />
+            ) : null}
+
+            <Progress value={shown.conversionRate} label="Toward target ratio" showValue />
+
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              {facts.map(([label, value]) => (
+                <div key={label} className="space-y-0.5">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-medium tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Name</p>
-            <p className="mt-1 font-semibold text-foreground">{agent.name}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total Sales</p>
-            <p className="mt-1 font-semibold text-foreground">{formatPeso(agent.sales)}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Expenses</p>
-            <p className="mt-1 font-semibold text-foreground">{agentSummary?.expenses ?? "₱0.0"}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Target Ratio</p>
-            <p className="mt-1 font-semibold text-foreground">{agentSummary?.targetRatio ?? "30:1"}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Actual Ratio</p>
-            <p className="mt-1 font-semibold text-foreground">{agentSummary?.actualRatio ?? "0.0:1"}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Bottles Sold</p>
-            <p className="mt-1 font-semibold text-foreground">{agentSummary?.bottlesSold ?? "0"}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Member Count</p>
-            <p className="mt-1 font-semibold text-foreground">{agentSummary?.memberCount ?? "0"}</p>
-          </div>
-          <div className="rounded-md border border-border bg-muted/50 p-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Active Members</p>
-            <p className="mt-1 font-semibold text-foreground">{agentSummary?.activeMembers ?? "0"}</p>
-          </div>
-          <div className="rounded-md border border-emerald-200 bg-emerald-100 p-3 md:col-span-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-emerald-700">Performance</p>
-            <p className="mt-1 font-semibold text-emerald-700">{agentSummary?.performance ?? `${agent.conversionRate}%`}</p>
-          </div>
-        </div>
-      ) : null}
-    </Modal>
+        ) : null}
+      </DrawerContent>
+    </Drawer>
   );
 }

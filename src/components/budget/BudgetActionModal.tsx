@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ShieldAlert, type LucideIcon } from "lucide-react";
 
 import { ModalSummary } from "@/components/billingShared";
@@ -62,39 +62,39 @@ const ACTIONS: Record<
 > = {
   approve: {
     icon: CheckCircle2,
-    title: "Approve Payment Request",
+    title: "Approve payment request",
     description: "You are about to approve this payment request for processing.",
     fieldId: "approve-reject-notes",
     label: "Approval notes",
     notesRequired: false,
     placeholder: "Optional notes for audit reference…",
-    hint: "Optional. Stored on the bill record for audit history.",
-    confirmLabel: "Confirm Approval",
+    hint: "Optional. Shown in the approval history.",
+    confirmLabel: "Approve",
     confirmVariant: "default",
   },
   reject: {
     icon: ShieldAlert,
-    title: "Reject Payment Request",
+    title: "Reject payment request",
     description: "You are about to reject this payment request and return it to the requester.",
     fieldId: "approve-reject-notes",
     label: "Rejection reason",
     notesRequired: true,
     placeholder: "Enter the reason for rejection…",
-    hint: "Required. Sent back to the requester and stored for audit history.",
-    confirmLabel: "Confirm Rejection",
+    hint: "Required. Shown to the requester and in the approval history.",
+    confirmLabel: "Reject",
     confirmVariant: "destructive",
   },
   void: {
     icon: AlertTriangle,
-    title: "Void Payment Request",
+    title: "Void payment request",
     description:
       "Voiding this payment request will permanently cancel it. This action cannot be undone and the request will no longer be payable.",
     fieldId: "void-reason",
     label: "Reason for voiding",
     notesRequired: true,
     placeholder: "Enter the reason for voiding this payment request…",
-    hint: "Required for audit history. Voided requests are retained but can no longer be paid.",
-    confirmLabel: "Confirm Void",
+    hint: "Required. Shown in the approval history. Voided requests are kept but can no longer be paid.",
+    confirmLabel: "Void request",
     confirmVariant: "destructive",
   },
 };
@@ -114,9 +114,10 @@ export function BudgetActionModal({
   const config = ACTIONS[action];
   const notesMissing = config.notesRequired && !notes.trim();
 
-  useEffect(() => {
-    if (!isOpen) setNotes("");
-  }, [isOpen]);
+  const close = () => {
+    setNotes("");
+    onClose();
+  };
 
   const handleConfirm = () => {
     if (notesMissing) return;
@@ -127,7 +128,7 @@ export function BudgetActionModal({
   const Icon = config.icon;
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle
@@ -142,9 +143,9 @@ export function BudgetActionModal({
         <ModalSummary
           referenceLabel="Reference"
           reference={budgetReference}
-          amountLabel="Total Amount"
+          amountLabel="Total"
           amount={budgetAmount}
-          payeeLabel="Vendor / Payee"
+          payeeLabel="Vendor"
           payee={budgetVendor}
         >
           {budgetPriority && (
@@ -174,7 +175,7 @@ export function BudgetActionModal({
         </FieldGroup>
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button

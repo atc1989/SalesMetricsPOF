@@ -1,6 +1,6 @@
 ﻿"use client";
 
-// Reusable date picker built on shadcn Popover + Calendar + Button.
+// Reusable date picker built on shadcn Popover + Calendar, with the shared field-control trigger.
 // Accepts ISO date strings (YYYY-MM-DD) for value + onChange so it slots
 // straight into the existing date-string state used by the filter rows
 // in daily-sales tabs, inventory-movement, budget requests, PCF.
@@ -9,7 +9,6 @@ import * as React from "react";
 import { format, parse } from "date-fns";
 import { CalendarIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -55,20 +54,19 @@ export function DatePicker({
     <div className={cn("w-full", className)}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button
+          <button
             id={id}
             type="button"
-            variant="outline"
             disabled={disabled}
             className={cn(
-              "w-full justify-start text-left font-normal",
+              "field-control flex h-(--control-height-md) w-full items-center gap-2 px-3 text-left",
               !selected && "text-muted-foreground",
               buttonClassName,
             )}
           >
-            <CalendarIcon className="size-4" />
+            <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
             {selected ? format(selected, "PPP") : <span>{placeholder}</span>}
-          </Button>
+          </button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0" align={align}>
           <Calendar

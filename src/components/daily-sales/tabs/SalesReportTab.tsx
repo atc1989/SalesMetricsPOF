@@ -1,12 +1,18 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert } from '@/components/arc/alert/alert';
+import { InViewTitle } from '@/components/arc/in-view-title/in-view-title';
+import { TextMorph } from '@/components/arc/text-morph/text-morph';
+import { DataPanel } from '@/components/layout/DataPanel';
+import { FilterBar, FilterField } from '@/components/layout/FilterBar';
+import { KpiCard } from '@/components/layout/KpiCard';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { notifyError, notifySuccess } from '@/lib/notify';
-import { Check, CircleAlert } from 'lucide-react';
+import { Check, CircleAlert, Printer } from 'lucide-react';
 import {
   defaultSkuCatalog,
   getDailySalesNetPrice,
@@ -15,6 +21,7 @@ import {
 } from '@/lib/dailySalesPackages';
 import { useSkuCatalog } from '@/lib/useSkuPricing';
 import { openSalesReportPrintWindow } from '@/lib/salesReportPrint';
+import { formatPeso, reportToday } from './reportToday';
 
 type PackageRow = {
   label: string;
@@ -149,7 +156,7 @@ const cashDenominations: Array<{ label: string; id: CashFieldId; spanId: string;
   { label: '0.25', id: 'cohCents', spanId: 'spnCents', multiplier: 0.25 },
 ];
 
-const reportDateToday = new Date().toISOString().slice(0, 10);
+const reportDateToday = reportToday;
 
 const buildDefaultSnapshot = (pricing: SkuCatalog): SnapshotData => ({
   packageRows: [
@@ -293,11 +300,16 @@ const formatDateDMYY = (value: string) => {
   return `${day}-${month}-${year}`;
 };
 
-const formatAmount = (value: number) =>
-  value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatAmount = formatPeso;
 
 const sortByLabelAscending = <T extends { label: string }>(rows: T[]) =>
   [...rows].sort((left, right) => left.label.localeCompare(right.label));
+
+const tableShell = 'app-table-scroll overflow-hidden rounded-(--radius-control) border border-border';
+const headRow = 'bg-muted/50 text-left text-xs text-muted-foreground';
+const cell = 'px-3 py-2';
+const num = 'px-3 py-2 text-right tabular-nums';
+const totalRow = 'border-t border-border bg-muted/30 font-medium';
 
 function PackageTable({
   id,
@@ -317,37 +329,37 @@ function PackageTable({
   const total = rowAmounts.reduce((sum, amount) => sum + amount, 0);
 
   return (
-    <div className="app-table-scroll overflow-hidden rounded-md border border-border">
-      <table id={id} className="min-w-full border-collapse text-xs">
-        <thead className="bg-muted/50 text-left text-[10px] uppercase text-muted-foreground">
+    <div className={tableShell}>
+      <table id={id} className="min-w-full border-collapse text-sm">
+        <thead className={headRow}>
           <tr>
-            <th className="border-b border-border px-2 py-1.5 font-medium">{title}</th>
-            <th className="border-b border-border px-2 py-1.5 font-medium">QTY</th>
-            <th className="border-b border-border px-2 py-1.5 font-medium">PRICE</th>
-            <th className="border-b border-border px-2 py-1.5 font-medium">AMOUNT TOTAL</th>
+            <th className={`${cell} font-medium`}>{title}</th>
+            <th className={`${num} font-medium`}>Qty</th>
+            <th className={`${num} font-medium`}>Price</th>
+            <th className={`${num} font-medium`}>Amount</th>
           </tr>
         </thead>
         <tbody>
           {sortedRows.map((row, index) => (
-            <tr key={`${id}-${row.label}`} className="border-b border-border last:border-0">
-              <td className="px-2 py-1.5">{row.label}</td>
-              <td className="px-2 py-1.5 tabular-nums">{row.qty}</td>
-              <td className="px-2 py-1.5 tabular-nums">{formatAmount(row.price)}</td>
-              <td className="px-2 py-1.5 tabular-nums">{formatAmount(rowAmounts[index])}</td>
+            <tr key={`${id}-${row.label}`} className="border-t border-border">
+              <td className={cell}>{row.label}</td>
+              <td className={num}>{row.qty.toLocaleString('en-PH')}</td>
+              <td className={num}>{formatAmount(row.price)}</td>
+              <td className={num}>{formatAmount(rowAmounts[index])}</td>
             </tr>
           ))}
-          <tr className="border-t border-border bg-muted/30 font-semibold">
-            <td className="px-2 py-1.5" colSpan={3}>
+          <tr className={totalRow}>
+            <td className={cell} colSpan={3}>
               {totalLabel}
             </td>
-            <td className="px-2 py-1.5 tabular-nums">{formatAmount(total)}</td>
+            <td className={num}>{formatAmount(total)}</td>
           </tr>
           {includeGrandTotal ? (
-            <tr className="border-t border-border bg-muted/30 font-semibold">
-              <td className="px-2 py-1.5 text-center" colSpan={3}>
-                GRAND TOTAL
+            <tr className={totalRow}>
+              <td className={cell} colSpan={3}>
+                Grand total
               </td>
-              <td className="px-2 py-1.5 tabular-nums">{formatAmount(total)}</td>
+              <td className={num}>{formatAmount(total)}</td>
             </tr>
           ) : null}
         </tbody>
@@ -361,25 +373,53 @@ function PaymentTable({ id, title, rows }: { id: string; title: string; rows: Am
   const total = sortedRows.reduce((sum, row) => sum + row.amount, 0);
 
   return (
-    <div className="app-table-scroll overflow-hidden rounded-md border border-border">
-      <table id={id} className="min-w-full border-collapse text-xs">
-        <thead className="bg-muted/50 text-left text-[10px] uppercase text-muted-foreground">
+    <div className={tableShell}>
+      <table id={id} className="min-w-full border-collapse text-sm">
+        <thead className={headRow}>
           <tr>
-            <th className="border-b border-border px-2 py-1.5 font-medium" colSpan={2}>
+            <th className={`${cell} font-medium`} colSpan={2}>
               {title}
             </th>
           </tr>
         </thead>
         <tbody>
           {sortedRows.map((row) => (
-            <tr key={`${id}-${row.label}`} className="border-b border-border last:border-0">
-              <td className="px-2 py-1.5">{row.label}</td>
-              <td className="px-2 py-1.5 tabular-nums">{formatAmount(row.amount)}</td>
+            <tr key={`${id}-${row.label}`} className="border-t border-border">
+              <td className={cell}>{row.label}</td>
+              <td className={num}>{formatAmount(row.amount)}</td>
             </tr>
           ))}
-          <tr className="border-t border-border bg-muted/30 font-semibold">
-            <td className="px-2 py-1.5 text-center">TOTAL</td>
-            <td className="px-2 py-1.5 tabular-nums">{formatAmount(total)}</td>
+          <tr className={totalRow}>
+            <td className={cell}>Total</td>
+            <td className={num}>{formatAmount(total)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function CountTable({ id, title, counts }: { id: string; title: string; counts: { silver: number; gold: number; platinum: number } }) {
+  return (
+    <div className={tableShell}>
+      <table id={id} className="min-w-full border-collapse text-sm">
+        <thead className={headRow}>
+          <tr>
+            <th className={`${cell} font-medium`} colSpan={3}>
+              {title}
+            </th>
+          </tr>
+          <tr className="border-t border-border">
+            <th className={`${num} font-medium`}>Silver</th>
+            <th className={`${num} font-medium`}>Gold</th>
+            <th className={`${num} font-medium`}>Platinum</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="border-t border-border">
+            <td className={num}>{counts.silver}</td>
+            <td className={num}>{counts.gold}</td>
+            <td className={num}>{counts.platinum}</td>
           </tr>
         </tbody>
       </table>
@@ -403,6 +443,7 @@ export function SalesReportTab() {
   const [packageTotals, setPackageTotals] = useState<PackageTotalsApiRow[]>([]);
   const [paymentSummary, setPaymentSummary] = useState<PaymentSummaryApiRow[]>([]);
   const [totalCashFromBackend, setTotalCashFromBackend] = useState<number | null>(null);
+  const [salesTotals, setSalesTotals] = useState<SalesReportApiPayload['totals'] | null>(null);
 
   const dateCaption = `${formatDateDMYY(selectedDate)}`;
 
@@ -657,6 +698,7 @@ export function SalesReportTab() {
         }),
       }));
       setPackageTotals(salesPayload.packageTotals ?? []);
+      setSalesTotals(salesPayload.totals ?? null);
       setPaymentSummary(backendPaymentSummary);
       setCashPieces(mappedCashPieces);
       setTotalCashFromBackend(effectiveCashOnHandTotal);
@@ -664,10 +706,11 @@ export function SalesReportTab() {
     } catch {
       setSnapshot(defaultSnapshot);
       setPackageTotals([]);
+      setSalesTotals(null);
       setPaymentSummary([]);
       setCashPieces(defaultCashPieces);
       setTotalCashFromBackend(null);
-      setErrorMessage('Backend error... showing fallback');
+      setErrorMessage('The report could not be loaded. The tables show empty totals until it loads.');
       setLoadedFromBackend(false);
     } finally {
       setIsLoading(false);
@@ -758,120 +801,134 @@ export function SalesReportTab() {
     });
   };
 
+  // Open on today's report instead of an empty template.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot load on mount; the handler shows its own loading state
+    void onGenerateDailySales();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const displayDate = selectedDate ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString('en-PH', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  const newAccountCount = snapshot.newAccounts.silver + snapshot.newAccounts.gold + snapshot.newAccounts.platinum;
+  const isEmptyDay = !isLoading && hasGenerated && loadedFromBackend && packageTotals.length === 0;
+
   return (
     <>
-      <section id="daily-sales" className="mt-4 space-y-4">
-        <Card className="p-3">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_1fr] lg:items-end">
-            <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              <label htmlFor="transDateDailySales">DATE</label>
-              <DatePicker
-                id="transDateDailySales"
-                value={transDateDailySales}
-                onChange={setTransDateDailySales}
-                placeholder="Pick a date"
-              />
-            </div>
-            <Button
-              id="generateDailySales"
-              className="w-full lg:w-auto"
-              onClick={onGenerateDailySales}
-              disabled={isLoading}
-            >
-              {isLoading ? 'Generating...' : 'Generate Report'}
-            </Button>
-            <Button
-              id="saveCashOnHand"
-              variant="outline"
-              className="w-full lg:w-auto"
-              onClick={onSaveCashOnHand}
-              disabled={isSavingCashOnHand || isLoading}
-            >
-              {isSavingCashOnHand ? 'Saving...' : 'Save Cash on Hand'}
-            </Button>
-            <Button
-              id="upsertCashOnHand"
-              variant="outline"
-              className="w-full lg:w-auto"
-              onClick={onUpsertCashOnHand}
-            >
-              Print
-            </Button>
-            <div className="flex items-center text-sm text-muted-foreground lg:justify-end">
-              <span id="spnTransDateDailySales">{dateCaption}</span>
-            </div>
-          </div>
-        </Card>
+      <section id="daily-sales" className="space-y-6">
+        <FilterBar>
+          <FilterField label="Date" htmlFor="transDateDailySales" className="max-w-56">
+            <DatePicker
+              id="transDateDailySales"
+              value={transDateDailySales}
+              onChange={setTransDateDailySales}
+              placeholder="Pick a date"
+            />
+          </FilterField>
+          <Button id="generateDailySales" onClick={onGenerateDailySales} disabled={isLoading}>
+            <TextMorph>{isLoading ? 'Generating' : 'Generate report'}</TextMorph>
+          </Button>
+        </FilterBar>
 
-        <Card className="p-4">
-          <div id="cntnrDailySales" className="space-y-4">
-            <div className="text-center text-sm font-semibold text-foreground">
-              <p>Innovision Grand International</p>
-              <p>Daily Sales Report</p>
-              <p id="spnTransDate" className="font-normal">
-                {dateCaption}
-              </p>
-            </div>
-            {errorMessage ? <p className="text-xs text-amber-500">{errorMessage}</p> : null}
-            {!isLoading && hasGenerated && loadedFromBackend && packageTotals.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No sales entries for selected date.</p>
-            ) : null}
+        {errorMessage ? (
+          <Alert tone="danger" title="Could not load the daily sales report">
+            {errorMessage}
+          </Alert>
+        ) : null}
+        {isEmptyDay ? (
+          <Alert tone="info" title="No sales on this date">
+            Pick another date. Cash on hand can still be counted and saved.
+          </Alert>
+        ) : null}
 
-            <div className="grid gap-3 xl:grid-cols-[1fr_1fr]">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <KpiCard label="Total sales" value={toNumber(salesTotals?.total_sales)} prefix="₱" decimals={2} context={displayDate} />
+          <KpiCard label="Transactions" value={toNumber(salesTotals?.total_transactions)} context="Sales lines encoded" />
+          <KpiCard label="Cash on hand" value={displayedTotalCash} prefix="₱" decimals={2} context={hasCashPieces ? 'From the cash count' : 'Cash sales for the day'} />
+          <KpiCard label="New accounts" value={newAccountCount} context={`${toNumber(salesTotals?.total_bottles)} bottles, ${toNumber(salesTotals?.total_blisters)} blisters`} />
+        </div>
+
+        <DataPanel
+          title="Daily sales report"
+          description={`Innovision Grand International · ${displayDate}`}
+          actions={
+            <>
+              <Button
+                id="saveCashOnHand"
+                variant="outline"
+                onClick={onSaveCashOnHand}
+                disabled={isSavingCashOnHand || isLoading}
+              >
+                <TextMorph>{isSavingCashOnHand ? 'Saving' : 'Save cash on hand'}</TextMorph>
+              </Button>
+              <Button id="upsertCashOnHand" variant="outline" onClick={onUpsertCashOnHand}>
+                <Printer />
+                Print
+              </Button>
+            </>
+          }
+        >
+          <div id="cntnrDailySales" className="space-y-6 p-5">
+            <span id="spnTransDate" className="sr-only">{dateCaption}</span>
+            <div className="grid gap-6 xl:grid-cols-2">
               <div className="space-y-3">
-                <PackageTable id="tblPackage" title="PACKAGE" rows={snapshot.packageRows} totalLabel="Total Package Sales" />
+                <InViewTitle text="Packages and retail" as="h3" className="text-sm font-medium" />
+                <PackageTable id="tblPackage" title="Package" rows={snapshot.packageRows} totalLabel="Total package sales" />
                 <PackageTable
                   id="tblMsPackage"
-                  title="MOBILE STOCKIST PACKAGE"
+                  title="Mobile stockist package"
                   rows={snapshot.msPackageRows}
-                  totalLabel="Total Mobile Stockist Package Sales"
+                  totalLabel="Total mobile stockist package sales"
                 />
-                <PackageTable id="tblCdPackage" title="PACKAGE" rows={snapshot.cdPackageRows} totalLabel="Total Depot Package Sales" />
-                <PackageTable id="tblRetail" title="RETAIL" rows={snapshot.retailRows} totalLabel="Total Retail Sales" includeGrandTotal />
+                <PackageTable id="tblCdPackage" title="Depot package" rows={snapshot.cdPackageRows} totalLabel="Total depot package sales" />
+                <PackageTable id="tblRetail" title="Retail" rows={snapshot.retailRows} totalLabel="Total retail sales" includeGrandTotal />
                 <PackageTable
                   id="tblMsRetail"
-                  title="MOBILE STOCKIST RETAIL"
+                  title="Mobile stockist retail"
                   rows={snapshot.msRetailRows}
-                  totalLabel="Total Depot Retail Sales"
+                  totalLabel="Total mobile stockist retail sales"
                   includeGrandTotal
                 />
-                <PackageTable id="tblCdRetail" title="RETAIL" rows={snapshot.cdRetailRows} totalLabel="Total Depot Retail Sales" />
+                <PackageTable id="tblCdRetail" title="Depot retail" rows={snapshot.cdRetailRows} totalLabel="Total depot retail sales" />
               </div>
 
               <div className="space-y-3">
-                <div className="app-table-scroll overflow-hidden rounded-md border border-border">
-                  <table id="tblCashOnHand" className="min-w-full border-collapse text-xs">
-                    <thead className="bg-muted/50 text-left text-[10px] uppercase text-muted-foreground">
+                <InViewTitle text="Cash and payments" as="h3" className="text-sm font-medium" />
+                <div className={tableShell}>
+                  <table id="tblCashOnHand" className="min-w-full border-collapse text-sm">
+                    <thead className={headRow}>
                       <tr>
-                        <th className="border-b border-border px-2 py-1.5 font-medium">Cash on Hand</th>
-                        <th className="border-b border-border px-2 py-1.5 font-medium">Pieces</th>
-                        <th className="border-b border-border px-2 py-1.5 font-medium">Amount</th>
+                        <th className={`${cell} font-medium`}>Cash on hand</th>
+                        <th className={`${num} font-medium`}>Pieces</th>
+                        <th className={`${num} font-medium`}>Amount</th>
                       </tr>
                     </thead>
                     <tbody>
                       {cashDenominations.map((entry) => (
-                        <tr key={entry.id} className="border-b border-border last:border-0">
-                          <td className="px-2 py-1.5">{entry.label}</td>
-                          <td className="px-2 py-1.5">
-                            <input
+                        <tr key={entry.id} className="border-t border-border">
+                          <td className={`${cell} tabular-nums`}>
+                            <label htmlFor={entry.id}>{formatPeso(entry.multiplier)}</label>
+                          </td>
+                          <td className="px-3 py-1.5 text-right">
+                            <Input
                               id={entry.id}
                               type="number"
                               min="0"
+                              inputMode="numeric"
                               value={cashPieces[entry.id]}
                               onChange={(event) => onCashPieceChange(entry.id, event.target.value)}
-                              className="h-7 w-20 rounded border border-input bg-background px-2 text-foreground"
+                              className="ml-auto w-24 text-right tabular-nums"
                             />
                           </td>
-                          <td className="px-2 py-1.5 tabular-nums">
+                          <td className={num}>
                             <span id={entry.spanId}>{formatAmount(cashAmounts[entry.id])}</span>
                           </td>
                         </tr>
                       ))}
-                      <tr className="border-t border-border bg-muted/30 font-semibold">
-                        <td className="px-2 py-1.5 text-center" colSpan={2}>
-                          TOTAL CASH ON HAND
+                      <tr className={totalRow}>
+                        <td className={cell} colSpan={2}>
+                          Total cash on hand
                         </td>
-                        <td className="px-2 py-1.5 tabular-nums">
+                        <td className={num}>
                           <span id="spnTotal">{formatAmount(displayedTotalCash)}</span>
                         </td>
                       </tr>
@@ -879,117 +936,42 @@ export function SalesReportTab() {
                   </table>
                 </div>
 
-                <PaymentTable id="tblPaymentBreakdown" title="PAYMENT BREAKDOWN" rows={snapshot.paymentBreakdownRows} />
+                <PaymentTable id="tblPaymentBreakdown" title="Payment breakdown" rows={snapshot.paymentBreakdownRows} />
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="app-table-scroll overflow-hidden rounded-md border border-border">
-                <table id="tblNewAccounts" className="min-w-full border-collapse text-xs">
-                  <thead className="bg-muted/50 text-left text-[10px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="border-b border-border px-2 py-1.5 font-medium" colSpan={3}>
-                        New Accounts
-                      </th>
-                    </tr>
-                    <tr>
-                      <th className="border-b border-border px-2 py-1.5 font-medium">Silver</th>
-                      <th className="border-b border-border px-2 py-1.5 font-medium">Gold</th>
-                      <th className="border-b border-border px-2 py-1.5 font-medium">Platinum</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="px-2 py-1.5 tabular-nums">{snapshot.newAccounts.silver}</td>
-                      <td className="px-2 py-1.5 tabular-nums">{snapshot.newAccounts.gold}</td>
-                      <td className="px-2 py-1.5 tabular-nums">{snapshot.newAccounts.platinum}</td>
-                    </tr>
-                  </tbody>
-                </table>
+            <div className="space-y-3">
+              <InViewTitle text="Accounts and upgrades" as="h3" className="text-sm font-medium" />
+              <div className="grid gap-3 md:grid-cols-2">
+                <CountTable id="tblNewAccounts" title="New accounts" counts={snapshot.newAccounts} />
+                <CountTable id="tblUpgrades" title="Upgrades" counts={snapshot.upgrades} />
               </div>
-
-              <div className="app-table-scroll overflow-hidden rounded-md border border-border">
-                <table id="tblUpgrades" className="min-w-full border-collapse text-xs">
-                  <thead className="bg-muted/50 text-left text-[10px] uppercase text-muted-foreground">
-                    <tr>
-                      <th className="border-b border-border px-2 py-1.5 font-medium" colSpan={3}>
-                        Upgrades
-                      </th>
-                    </tr>
-                    <tr>
-                      <th className="border-b border-border px-2 py-1.5 font-medium">Silver</th>
-                      <th className="border-b border-border px-2 py-1.5 font-medium">Gold</th>
-                      <th className="border-b border-border px-2 py-1.5 font-medium">Platinum</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td className="px-2 py-1.5 tabular-nums">{snapshot.upgrades.silver}</td>
-                      <td className="px-2 py-1.5 tabular-nums">{snapshot.upgrades.gold}</td>
-                      <td className="px-2 py-1.5 tabular-nums">{snapshot.upgrades.platinum}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {paymentTypeRows.map((table) => (
-                <PaymentTable key={table.id} id={table.id} title={table.title} rows={table.rows} />
-              ))}
-              {snapshot.upgradePackages.map((row) => (
-                <PaymentTable
-                  key={row.packageType}
-                  id={`tbl${row.packageType}`}
-                  title={row.label}
-                  rows={[{ label: row.label, amount: row.amount }]}
-                />
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 pt-2 text-center text-xs text-muted-foreground md:grid-cols-4">
-              <div>
-                <p>PREPARED BY:</p>
-                <p id="txtPreparedBy" className="font-semibold">
-                  Alaiza Jane Emoylan
-                  <br />
-                  CSR
-                </p>
-              </div>
-              <div>
-                <p>PREPARED BY:</p>
-                <p className="font-semibold">
-                  Angelique Blythe Mabul
-                  <br />
-                  CSR
-                </p>
-              </div>
-              <div>
-                <p>PREPARED BY:</p>
-                <p className="font-semibold">
-                  Mary Grace Damasin
-                  <br />
-                  CSR
-                </p>
-              </div>
-              <div>
-                <p>CHECKED BY:</p>
-                <p id="txtCheckedBy" className="font-semibold">
-                  Carlie Jean Gitacay
-                  <br />
-                  Accounting Staff
-                </p>
+            <div className="space-y-3">
+              <InViewTitle text="Payment types and upgrade packages" as="h3" className="text-sm font-medium" />
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {paymentTypeRows.map((table) => (
+                  <PaymentTable key={table.id} id={table.id} title={table.title} rows={table.rows} />
+                ))}
+                {snapshot.upgradePackages.map((row) => (
+                  <PaymentTable
+                    key={row.packageType}
+                    id={`tbl${row.packageType}`}
+                    title={row.label}
+                    rows={[{ label: row.label, amount: row.amount }]}
+                  />
+                ))}
               </div>
             </div>
           </div>
-        </Card>
+        </DataPanel>
       </section>
 
       <ConfirmDialog
         isOpen={isOverwriteCashOpen}
         title="Replace the saved cash count?"
-        description={`A cash count of PHP ${formatAmount(totalCashFromBackend ?? 0)} is already saved for ${selectedDate}. Saving replaces it with PHP ${formatAmount(totalCashOnHand)}.`}
+        description={`A cash count of ${formatAmount(totalCashFromBackend ?? 0)} is already saved for ${selectedDate}. Saving replaces it with ${formatAmount(totalCashOnHand)}.`}
         confirmLabel="Replace"
         busyLabel="Saving..."
         isBusy={isSavingCashOnHand}

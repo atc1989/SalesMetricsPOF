@@ -13,7 +13,9 @@ import {
 import { uploadBudgetAttachments } from "@/services/budgetAttachments.service";
 import { createVendor } from "@/services/vendors.service";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert } from "@/components/arc/alert/alert";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { PageShell } from "@/components/layout/PageShell";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -31,12 +33,12 @@ import {
 } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import {
   AttachmentDropzone,
   AttachmentRow,
   BreakdownEditor,
+  FormSection,
   PRF_TAKEN_MESSAGE,
   PRIORITY_MAP,
   PriorityField,
@@ -58,7 +60,10 @@ export function CreateBudgetPage() {
   const [referenceError, setReferenceError] = useState<string | null>(null);
   const [isCheckingReference, setIsCheckingReference] = useState(false);
   const [isReferenceTaken, setIsReferenceTaken] = useState(false);
-  const [requestDate, setRequestDate] = useState("");
+  // Defaults to today in Manila; still editable.
+  const [requestDate, setRequestDate] = useState(() =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" }),
+  );
   const [priority, setPriority] = useState("Standard");
   const [reasonForPayment, setReasonForPayment] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
@@ -72,7 +77,7 @@ export function CreateBudgetPage() {
   const { breakdowns, totalAmount } = lines;
 
   useEffect(() => {
-    document.title = "Create Budget Request | GuildLedger";
+    document.title = "New request | GuildLedger";
   }, []);
 
   useEffect(() => {
@@ -86,16 +91,21 @@ export function CreateBudgetPage() {
     };
   }, []);
 
-  useEffect(() => {
-    const trimmedReference = referenceNumber.trim();
-    if (!trimmedReference) {
+  const handleReferenceChange = (value: string) => {
+    setReferenceNumber(value);
+    const blank = !value.trim();
+    setIsCheckingReference(!blank);
+    if (blank) {
       setReferenceError(null);
       setIsReferenceTaken(false);
-      setIsCheckingReference(false);
-      return;
     }
+  };
+
+  // Checks the typed PRF number once typing pauses.
+  useEffect(() => {
+    const trimmedReference = referenceNumber.trim();
+    if (!trimmedReference) return;
     let isMounted = true;
-    setIsCheckingReference(true);
     const timeoutId = window.setTimeout(() => {
       isReferenceNoTaken(trimmedReference)
         .then((taken) => {
@@ -227,91 +237,65 @@ export function CreateBudgetPage() {
     <>
       <Button
         type="button"
-        variant="outline"
+        variant="ghost"
         onClick={() => router.push("/budget")}
         disabled={isSaving}
       >
         Cancel
       </Button>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={handleSaveDraft}
-        disabled={isSaving}
-      >
-        Save as Draft
+      <Button type="button" variant="outline" onClick={handleSaveDraft} disabled={isSaving}>
+        Save as draft
       </Button>
       <Button type="submit" disabled={isSaving}>
         {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-        {isSaving ? "Saving…" : "Submit for Approval"}
+        <TextMorph>{isSaving ? "Saving" : "Submit for approval"}</TextMorph>
       </Button>
     </>
   );
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Breadcrumb */}
       <Breadcrumb>
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
-              <Link href="/budget">Bills</Link>
+              <Link href="/budget">Budget</Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
           <BreadcrumbItem>
-            <BreadcrumbPage>New Budget</BreadcrumbPage>
+            <BreadcrumbPage>New request</BreadcrumbPage>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
 
-      {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Create New Budget</h1>
-          <p className="text-sm text-muted-foreground">
-            Create a new payment request for approval.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">{actionButtons}</div>
-      </div>
-
-      {/* Error */}
-      {errorMessage && (
-        <Alert variant="destructive">
-          <AlertTitle>Cannot save Budget</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
+      <PageShell
+        title="New request"
+        subtitle="Send a payment request for approval"
+        actions={actionButtons}
+      >
+        <Alert tone="danger" title="Couldn't save the request" open={Boolean(errorMessage)}>
+          {errorMessage ?? ""}
         </Alert>
-      )}
 
-      {/* Payee & Reference */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-        <div className="space-y-1">
-          <h2 className="font-semibold">Payee & Reference</h2>
-          <p className="text-muted-foreground text-sm">
-            Vendor, reference number, request date, and priority.
-          </p>
-        </div>
-        <div className="md:col-span-2">
+        <FormSection title="Payee and reference" description="Who gets paid, and when it was requested.">
           <FieldGroup>
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               <VendorField
                 picker={vendorPicker}
-                idleHint="Existing match will be linked. New names create a vendor on save."
+                idleHint="Pick an existing vendor or type a new name to add it."
               />
 
               <Field data-invalid={isReferenceTaken ? true : undefined}>
-                <FieldLabel htmlFor="reference">Reference Number</FieldLabel>
+                <FieldLabel htmlFor="reference">Reference number</FieldLabel>
                 <Input
                   id="reference"
                   value={referenceNumber}
-                  onChange={(e) => setReferenceNumber(e.target.value)}
+                  onChange={(e) => handleReferenceChange(e.target.value)}
                   placeholder="Optional"
                   aria-invalid={isReferenceTaken || undefined}
                 />
-                <FieldDescription
-                  className={cn(isReferenceTaken && "text-destructive")}
-                >
+                <FieldDescription className={cn(isReferenceTaken && "text-destructive")}>
                   {referenceError
                     ? referenceError
                     : isCheckingReference
@@ -322,7 +306,7 @@ export function CreateBudgetPage() {
 
               <Field>
                 <FieldLabel htmlFor="requestDate">
-                  Request Date<span className="text-destructive"> *</span>
+                  Request date<span className="text-destructive"> *</span>
                 </FieldLabel>
                 <DatePicker
                   id="requestDate"
@@ -335,50 +319,17 @@ export function CreateBudgetPage() {
               <PriorityField value={priority} onChange={setPriority} />
             </div>
           </FieldGroup>
-        </div>
-      </div>
+        </FormSection>
 
-      <Separator className="my-10" />
-
-      {/* Payment Breakdown */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-        <div className="space-y-1">
-          <h2 className="font-semibold">Payment Breakdown</h2>
-          <p className="text-muted-foreground text-sm">
-            One line per payment method or category.
-          </p>
-        </div>
-        <div className="space-y-4 md:col-span-2">
+        <FormSection title="Payment breakdown" description="One line per payment method or category.">
           <BreakdownEditor lines={lines} categoryOptions={categoryOptions} />
-        </div>
-      </div>
+        </FormSection>
 
-      <Separator className="my-10" />
-
-      {/* Reason for Payment */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-        <div className="space-y-1">
-          <h2 className="font-semibold">Reason for Payment</h2>
-          <p className="text-muted-foreground text-sm">
-            Free-text remarks that accompany this payment request.
-          </p>
-        </div>
-        <div className="md:col-span-2">
+        <FormSection title="Reason for payment">
           <ReasonField value={reasonForPayment} onChange={setReasonForPayment} />
-        </div>
-      </div>
+        </FormSection>
 
-      <Separator className="my-10" />
-
-      {/* Attachments */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-        <div className="space-y-1">
-          <h2 className="font-semibold">Attachments</h2>
-          <p className="text-muted-foreground text-sm">
-            Attach scanned forms or proof. PDF, JPG, PNG (max 10MB each).
-          </p>
-        </div>
-        <div className="space-y-4 md:col-span-2">
+        <FormSection title="Attachments" description="Quotation, invoice or proof. PDF, JPG or PNG, up to 10 MB each.">
           <AttachmentDropzone
             onFiles={(files) => setAttachments((prev) => [...prev, ...files])}
           />
@@ -395,41 +346,10 @@ export function CreateBudgetPage() {
               ))}
             </ul>
           )}
-        </div>
-      </div>
+        </FormSection>
 
-      <Separator className="my-10" />
-
-      {/* Request & Approval Info */}
-      <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-        <div className="space-y-1">
-          <h2 className="font-semibold">Request & Approval</h2>
-          <p className="text-muted-foreground text-sm">
-            Populated after submission and review.
-          </p>
-        </div>
-        <div className="md:col-span-2">
-          <FieldGroup>
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-              <Field data-disabled>
-                <FieldLabel>Requested By</FieldLabel>
-                <Input value={user?.email || "Current User"} disabled />
-              </Field>
-              <Field data-disabled>
-                <FieldLabel>Checked By</FieldLabel>
-                <Input value="—" disabled />
-              </Field>
-              <Field data-disabled>
-                <FieldLabel>Approved By</FieldLabel>
-                <Input value="—" disabled />
-              </Field>
-            </div>
-          </FieldGroup>
-        </div>
-      </div>
-
-      {/* Footer */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">{actionButtons}</div>
+        <div className="flex flex-wrap items-center justify-end gap-2 pb-4">{actionButtons}</div>
+      </PageShell>
     </form>
   );
 }

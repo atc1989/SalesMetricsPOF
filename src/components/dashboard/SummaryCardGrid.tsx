@@ -1,62 +1,31 @@
-import { SummaryStat } from "@/types/dashboard";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { KpiCard } from "@/components/layout/KpiCard";
 import { cn } from "@/lib/utils";
+import { SummaryStat } from "@/types/dashboard";
 
 type SummaryCardGridProps = {
   stats: SummaryStat[];
-  onOverallOpen?: (totalSalesValue: string) => void;
 };
 
-const trendToVariant: Record<SummaryStat["trend"], "success" | "warning" | "neutral"> = {
-  up: "success",
-  down: "warning",
-  neutral: "neutral",
-};
-
-export function SummaryCardGrid({ stats, onOverallOpen }: SummaryCardGridProps) {
-  const overallCardId = stats.find((stat) => stat.label === "API Total Sales")?.id ?? stats[0]?.id;
-
+// Two per row on phones (an odd last tile spans the row), one row from lg.
+export function SummaryCardGrid({ stats }: SummaryCardGridProps) {
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-      {stats.map((stat) => {
-        const isOverallCard = stat.id === overallCardId;
-
-        const card = (
-          <Card className={cn("h-full", isOverallCard && onOverallOpen && "transition-colors hover:bg-accent")}>
-            <CardHeader>
-              <div className="flex items-start justify-between gap-2">
-                <CardDescription>{stat.label}</CardDescription>
-                <Badge variant={trendToVariant[stat.trend]}>{stat.trend}</Badge>
-              </div>
-              <CardTitle className="text-3xl tabular-nums">{stat.value}</CardTitle>
-            </CardHeader>
-            <CardContent />
-          </Card>
-        );
-
-        if (isOverallCard && onOverallOpen) {
-          return (
-            <button
-              key={stat.id}
-              type="button"
-              onClick={() => onOverallOpen(stat.value)}
-              aria-label="Open overall summary"
-              className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-xl"
-            >
-              {card}
-            </button>
-          );
-        }
-
-        return <div key={stat.id}>{card}</div>;
-      })}
+    <div
+      className={cn(
+        "grid grid-cols-2 gap-4 [&>*:last-child:nth-child(odd)]:col-span-2 lg:[&>*:last-child:nth-child(odd)]:col-span-1",
+        stats.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4",
+      )}
+    >
+      {stats.map((stat) => (
+        <KpiCard
+          key={stat.id}
+          label={stat.label}
+          value={stat.value}
+          prefix={stat.prefix}
+          suffix={stat.suffix}
+          decimals={stat.decimals}
+          context={stat.context}
+        />
+      ))}
     </div>
   );
 }

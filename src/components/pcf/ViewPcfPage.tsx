@@ -1,11 +1,13 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useParams } from "next/navigation";
-import { Ban, BadgeCheck, CheckCircle2, Edit2, Loader2, ShieldAlert, ShieldCheck, Trash2, Wallet, WalletMinimal } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { Ban, Edit2, FilePlus2, ReceiptText, SearchX, Trash2, Wallet, WalletMinimal } from "lucide-react";
 import { notify } from "@/lib/notify";
 
 import { PcfConfirmModal } from "./PcfConfirmModal";
+import { PCF_STATUS, PcfStatusBadge, formatPcfDate } from "./PcfStatusBadge";
+import { PcfCrumbs } from "./PcfFormParts";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 import {
   deletePcfTransaction,
@@ -13,104 +15,78 @@ import {
   setPcfLiquidationState,
   updatePcfTransactionStatus,
 } from "@/services/pcf.service";
-import type {
-  PcfTransaction,
-  PcfTransactionStatus,
-  PcfTransactionType,
-} from "@/types/billing";
+import type { PcfTransaction, PcfTransactionStatus, PcfTransactionType } from "@/types/billing";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
+import { Alert } from "@/components/arc/alert/alert";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { InViewTitle } from "@/components/arc/in-view-title/in-view-title";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { Timeline, type TimelineEvent } from "@/components/arc/timeline/timeline";
+import { KpiCard } from "@/components/layout/KpiCard";
+import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
-import { type BadgeVariant, getDisplayValue, DetailRow } from "@/components/billingShared";
+import { Card } from "@/components/ui/card";
+import { DetailRow, formatPeso, getDisplayValue } from "@/components/billingShared";
 
-const formatTransactionType = (value?: PcfTransactionType) => {
-  switch (value) {
-    case "beginning_balance":
-      return "Beginning Balance";
-    case "replenishment":
-      return "Replenishment";
-    case "expense":
-      return "Expense";
-    default:
-      return value || "—";
-  }
+const TYPE_LABEL: Record<PcfTransactionType, string> = {
+  beginning_balance: "Beginning balance",
+  replenishment: "Replenishment",
+  expense: "Expense",
 };
 
-const formatStatus = (value?: PcfTransactionStatus) => {
-  switch (value) {
-    case "draft":
-      return "Draft";
-    case "awaiting_approval":
-      return "Awaiting Approval";
-    case "rejected":
-      return "Rejected";
-    case "approved":
-      return "Approved";
-    case "paid":
-      return "Paid";
-    case "void":
-      return "Void";
-    default:
-      return value || "—";
-  }
-};
+const formatStamp = (value?: string | null) =>
+  value
+    ? new Date(value).toLocaleString("en-PH", {
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Manila",
+      })
+    : "—";
 
-const getStatusVariant = (status?: PcfTransactionStatus): BadgeVariant => {
-  switch (status) {
-    case "draft":
-      return "neutral";
-    case "awaiting_approval":
-      return "warning";
-    case "rejected":
-      return "destructive";
-    case "approved":
-      return "secondary";
-    case "paid":
-      return "success";
-    case "void":
-      return "outline";
-    default:
-      return "neutral";
-  }
-};
+const amountOf = (t: PcfTransaction) => Number(t.amount_out || t.amount_in || 0);
 
-const getTypeVariant = (value?: PcfTransactionType): BadgeVariant => {
-  switch (value) {
-    case "beginning_balance":
-      return "outline";
-    case "replenishment":
-      return "secondary";
-    case "expense":
-      return "warning";
-    default:
-      return "neutral";
+// History from the fields the voucher keeps: when it was recorded, liquidated, and its latest status.
+function buildHistory(t: PcfTransaction): TimelineEvent[] {
+  const events: TimelineEvent[] = [];
+  const out = Number(t.amount_out ?? 0);
+  const amount = `${formatPeso(amountOf(t))} ${out > 0 ? "out" : "in"}`;
+  if (t.created_at) {
+    events.push({
+      id: "recorded",
+      at: t.created_at,
+      icon: <FilePlus2 size={14} />,
+      title: `Recorded ${TYPE_LABEL[t.transaction_type]?.toLowerCase() ?? "voucher"}, ${amount}`,
+      meta: `Dated ${formatPcfDate(t.date)}`,
+      detail: t.description?.trim() ? <p className="text-sm text-muted-foreground">{t.description}</p> : undefined,
+    });
   }
-};
+  if (t.liquidated_at) {
+    events.push({
+      id: "liquidated",
+      at: t.liquidated_at,
+      icon: <ReceiptText size={14} />,
+      title: "Liquidated with receipts",
+      meta: t.invoice_no ? `Invoice ${t.invoice_no}` : undefined,
+      tone: "success",
+    });
+  }
+  const changed = t.updated_at && t.created_at && Date.parse(t.updated_at) - Date.parse(t.created_at) > 60_000;
+  if (changed && t.updated_at) {
+    const tone = t.status === "rejected" || t.status === "void" ? "danger" : t.status === "paid" || t.status === "approved" ? "success" : "neutral";
+    events.push({ id: "status", at: t.updated_at, title: `Marked ${PCF_STATUS[t.status].label.toLowerCase()}`, meta: "Last update", tone });
+  }
+  return events;
+}
 
 export function ViewPcfPage() {
   const params = useParams();
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id as string | undefined);
   const router = useRouter();
   const [transaction, setTransaction] = useState<PcfTransaction | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(Boolean(id));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -122,22 +98,18 @@ export function ViewPcfPage() {
     isOpen: false,
     action: "approve" as "approve" | "reject",
   });
+  const [now] = useState(() => Date.now());
 
   useEffect(() => {
     let isMounted = true;
-    if (!id) {
-      setIsLoading(false);
-      setErrorMessage("PCV not found.");
-      return;
-    }
+    if (!id) return;
 
-    setIsLoading(true);
     getPcfTransactionById(id)
       .then((result) => {
         if (!isMounted) return;
         if (result.error || !result.data) {
           setTransaction(null);
-          setErrorMessage(result.error || "PCV not found.");
+          setErrorMessage(result.error || "Voucher not found.");
         } else {
           setTransaction(result.data);
           setErrorMessage(null);
@@ -146,7 +118,7 @@ export function ViewPcfPage() {
       .catch((error) => {
         if (!isMounted) return;
         setTransaction(null);
-        setErrorMessage(error.message || "Failed to load petty cash transaction.");
+        setErrorMessage(error.message || "Could not load the voucher.");
       })
       .finally(() => {
         if (!isMounted) return;
@@ -159,40 +131,24 @@ export function ViewPcfPage() {
   }, [id]);
 
   useEffect(() => {
-    if (transaction?.pcv_number) {
-      document.title = `${transaction.pcv_number} | GuildLedger`;
-      return;
-    }
-    document.title = "PCV Details | GuildLedger";
+    document.title = transaction?.pcv_number ? `${transaction.pcv_number} | GuildLedger` : "Voucher | GuildLedger";
   }, [transaction?.pcv_number]);
 
-  const statusIcon = (status: PcfTransactionStatus) => {
-    switch (status) {
-      case "approved":
-        return ShieldCheck;
-      case "rejected":
-        return ShieldAlert;
-      case "paid":
-        return BadgeCheck;
-      case "void":
-        return Ban;
-      default:
-        return CheckCircle2;
-    }
-  };
+  const history = useMemo(() => (transaction ? buildHistory(transaction) : []), [transaction]);
 
-  const handleStatusChange = async (status: PcfTransactionStatus) => {
-    if (!transaction || isUpdating) return;
+  const applyStatus = async (status: PcfTransactionStatus) => {
+    if (!transaction || isUpdating) return false;
     setActionError(null);
     setIsUpdating(true);
     const result = await updatePcfTransactionStatus(transaction.id, status);
     setIsUpdating(false);
     if (result.error || !result.data) {
-      setActionError(result.error || "Failed to update petty cash status.");
-      return;
+      setActionError(result.error || "Could not update the status. Try again.");
+      return false;
     }
     setTransaction(result.data);
-    notify(statusIcon(status), `PCV marked as ${formatStatus(status).toLowerCase()}`);
+    notify(PCF_STATUS[status].icon, `Voucher marked ${PCF_STATUS[status].label.toLowerCase()}`);
+    return true;
   };
 
   const handleLiquidationToggle = async (isLiquidated: boolean) => {
@@ -202,50 +158,20 @@ export function ViewPcfPage() {
     const result = await setPcfLiquidationState(transaction.id, isLiquidated);
     setIsUpdating(false);
     if (result.error || !result.data) {
-      setActionError(result.error || "Failed to update liquidation state.");
+      setActionError(result.error || "Could not update liquidation. Try again.");
       return;
     }
     setTransaction(result.data);
-    notify(
-      isLiquidated ? Wallet : WalletMinimal,
-      isLiquidated ? "PCV liquidated" : "PCV unliquidated",
-    );
+    notify(isLiquidated ? Wallet : WalletMinimal, isLiquidated ? "Voucher liquidated" : "Liquidation undone");
   };
 
-  const handleOpenApprove = () => setApproveRejectModal({ isOpen: true, action: "approve" });
-  const handleOpenReject = () => setApproveRejectModal({ isOpen: true, action: "reject" });
-  const handleOpenVoid = () => setIsVoidModalOpen(true);
-
   const handleConfirmApproveReject = async () => {
-    if (!transaction || isUpdating) return;
-    const nextStatus =
-      approveRejectModal.action === "approve" ? "approved" : "rejected";
-    setActionError(null);
-    setIsUpdating(true);
-    const result = await updatePcfTransactionStatus(transaction.id, nextStatus);
-    setIsUpdating(false);
-    if (result.error || !result.data) {
-      setActionError(result.error || "Failed to update petty cash status.");
-      return;
-    }
-    setTransaction(result.data);
-    setApproveRejectModal({ isOpen: false, action: "approve" });
-    notify(statusIcon(nextStatus), `PCV marked as ${formatStatus(nextStatus).toLowerCase()}`);
+    const ok = await applyStatus(approveRejectModal.action === "approve" ? "approved" : "rejected");
+    if (ok) setApproveRejectModal({ isOpen: false, action: "approve" });
   };
 
   const handleConfirmVoid = async () => {
-    if (!transaction || isUpdating) return;
-    setActionError(null);
-    setIsUpdating(true);
-    const result = await updatePcfTransactionStatus(transaction.id, "void");
-    setIsUpdating(false);
-    if (result.error || !result.data) {
-      setActionError(result.error || "Failed to update petty cash status.");
-      return;
-    }
-    setTransaction(result.data);
-    setIsVoidModalOpen(false);
-    notify(Ban, "PCV marked as void");
+    if (await applyStatus("void")) setIsVoidModalOpen(false);
   };
 
   const handleConfirmDelete = async () => {
@@ -264,242 +190,178 @@ export function ViewPcfPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-10 w-80" />
-        <Card>
-          <CardContent className="space-y-3 p-6">
-            <Skeleton className="h-6 w-1/3" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
-          </CardContent>
+        <PcfCrumbs items={[{ label: "Voucher" }]} />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[0, 1, 2].map((key) => (
+            <Card key={key} className="p-5">
+              <Skeleton label="Loading amounts" lines={2} />
+            </Card>
+          ))}
+        </div>
+        <Card className="p-5">
+          <Skeleton label="Loading voucher" lines={5} />
         </Card>
       </div>
     );
   }
 
-  if (errorMessage || !transaction) {
+  if (!id || errorMessage || !transaction) {
     return (
-      <div className="space-y-6">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink asChild>
-                <Link href="/pcf">Petty Cash</Link>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>Not found</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>PCV not found</EmptyTitle>
-            <EmptyDescription>
-              {errorMessage || "The petty cash transaction you are looking for does not exist."}
-            </EmptyDescription>
-          </EmptyHeader>
-          <Button onClick={() => router.push("/pcf")}>Back to Petty Cash</Button>
-        </Empty>
+      <div className="space-y-4">
+        <PcfCrumbs items={[{ label: "Not found" }]} />
+        <EmptyState
+          icon={<SearchX size={24} />}
+          title="Voucher not found"
+          description={errorMessage || "It may have been deleted."}
+          action={<Button onClick={() => router.push("/pcf")}>Back to petty cash</Button>}
+        />
       </div>
     );
   }
 
-  return (
-    <div className="space-y-6">
-      {/* Breadcrumb */}
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/pcf">Petty Cash</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{getDisplayValue(transaction.pcv_number)}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+  const pcvLabel = transaction.pcv_number?.trim() || TYPE_LABEL[transaction.transaction_type];
+  const payee = transaction.payee?.trim();
+  const canEdit = transaction.transaction_type !== "beginning_balance" && transaction.status !== "void";
+  const canVoid = transaction.status !== "paid" && transaction.status !== "void";
+  const amountIn = Number(transaction.amount_in ?? 0);
+  const amountOut = Number(transaction.amount_out ?? 0);
 
-      {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight">Petty Cash Voucher</h1>
-            <Badge variant={getStatusVariant(transaction.status)}>
-              {formatStatus(transaction.status)}
-            </Badge>
-            {transaction.status === "approved" && transaction.is_liquidated && (
-              <Badge variant="success">Liquidated</Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">
-              {getDisplayValue(transaction.pcv_number)}
-            </span>{" "}
-            · {getDisplayValue(transaction.payee)} · {getDisplayValue(transaction.date)}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {transaction.transaction_type !== "beginning_balance" &&
-            transaction.status !== "void" && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => router.push(`/pcf/${transaction.id}/edit`)}
-              >
-                <Edit2 data-icon="inline-start" />
-                Edit
-              </Button>
-            )}
-          {transaction.status !== "paid" && transaction.status !== "void" && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={handleOpenVoid}
-              disabled={isUpdating}
-            >
-              Void
-            </Button>
-          )}
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => {
-              setDeleteError(null);
-              setIsDeleteOpen(true);
-            }}
-            disabled={isUpdating}
-          >
-            <Trash2 data-icon="inline-start" />
-            Delete
-          </Button>
-        </div>
-      </div>
-
-      {/* Action error */}
-      {actionError && (
-        <Alert variant="destructive">
-          <AlertTitle>Action failed</AlertTitle>
-          <AlertDescription>{actionError}</AlertDescription>
-        </Alert>
-      )}
-
-      {/* Entry Details */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Entry Details</CardTitle>
-          <CardDescription>Voucher reference and transaction metadata.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            <DetailRow label="Date" value={getDisplayValue(transaction.date)} />
-            <DetailRow label="PCV No." value={getDisplayValue(transaction.pcv_number)} mono />
-            <DetailRow label="Payee" value={getDisplayValue(transaction.payee)} />
-            <DetailRow label="Invoice No." value={getDisplayValue(transaction.invoice_no)} />
-            <DetailRow
-              label="Type"
-              value={
-                <Badge variant={getTypeVariant(transaction.transaction_type)}>
-                  {formatTransactionType(transaction.transaction_type)}
-                </Badge>
-              }
-            />
-            <DetailRow
-              label="Liquidated At"
-              value={getDisplayValue(transaction.liquidated_at)}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Description */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Description</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="rounded-md border bg-muted/30 p-4">
-            <p className="whitespace-pre-wrap text-sm">
-              {transaction.description?.trim() || "No description provided."}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Amounts */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Amounts</CardTitle>
-          <CardDescription>Cash in, cash out, and running balance.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-            <AmountRow label="Amount In" value={Number(transaction.amount_in ?? 0)} />
-            <AmountRow label="Amount Out" value={Number(transaction.amount_out ?? 0)} />
-            <AmountRow label="Balance" value={Number(transaction.balance ?? 0)} strong />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Footer actions */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
-        <Button variant="outline" onClick={() => router.push("/pcf")}>
-          Back to list
+  const headerActions = (
+    <>
+      {canEdit && (
+        <Button variant="outline" onClick={() => router.push(`/pcf/${transaction.id}/edit`)}>
+          <Edit2 data-icon="inline-start" />
+          Edit
         </Button>
+      )}
+      {canVoid && (
+        <Button variant="outline" onClick={() => setIsVoidModalOpen(true)} disabled={isUpdating}>
+          <Ban data-icon="inline-start" />
+          Void
+        </Button>
+      )}
+      <Button
+        variant="destructive"
+        onClick={() => {
+          setDeleteError(null);
+          setIsDeleteOpen(true);
+        }}
+        disabled={isUpdating}
+      >
+        <Trash2 data-icon="inline-start" />
+        Delete
+      </Button>
+    </>
+  );
 
-        {transaction.status === "draft" && (
-          <Button
-            onClick={() => handleStatusChange("awaiting_approval")}
-            disabled={isUpdating}
-          >
-            {isUpdating && <Loader2 data-icon="inline-start" className="animate-spin" />}
-            Submit
-          </Button>
-        )}
-
-        {transaction.status === "awaiting_approval" && (
+  // The next step in the approval flow for this status. One primary per surface.
+  const workflow = (() => {
+    switch (transaction.status) {
+      case "draft":
+        return <Button onClick={() => applyStatus("awaiting_approval")} disabled={isUpdating}>Send for approval</Button>;
+      case "rejected":
+        return <Button onClick={() => applyStatus("awaiting_approval")} disabled={isUpdating}>Resubmit</Button>;
+      case "awaiting_approval":
+        return (
           <>
-            <Button variant="destructive" onClick={handleOpenReject} disabled={isUpdating}>
+            <Button variant="outline" onClick={() => setApproveRejectModal({ isOpen: true, action: "reject" })} disabled={isUpdating}>
               Reject
             </Button>
-            <Button onClick={handleOpenApprove} disabled={isUpdating}>
-              {isUpdating && <Loader2 data-icon="inline-start" className="animate-spin" />}
+            <Button onClick={() => setApproveRejectModal({ isOpen: true, action: "approve" })} disabled={isUpdating}>
               Approve
             </Button>
           </>
-        )}
-
-        {transaction.status === "rejected" && (
-          <Button
-            onClick={() => handleStatusChange("awaiting_approval")}
-            disabled={isUpdating}
-          >
-            Resubmit
-          </Button>
-        )}
-
-        {transaction.status === "approved" && (
+        );
+      case "approved":
+        return (
           <>
-            <Button
-              variant="outline"
-              onClick={() => handleLiquidationToggle(!transaction.is_liquidated)}
-              disabled={isUpdating}
-            >
-              {transaction.is_liquidated ? "Unliquidate" : "Liquidate"}
+            <Button variant="outline" onClick={() => handleLiquidationToggle(!transaction.is_liquidated)} disabled={isUpdating}>
+              <TextMorph>{transaction.is_liquidated ? "Undo liquidation" : "Liquidate"}</TextMorph>
             </Button>
-            <Button onClick={() => handleStatusChange("paid")} disabled={isUpdating}>
-              {isUpdating && <Loader2 data-icon="inline-start" className="animate-spin" />}
-              Mark as Paid
+            <Button onClick={() => applyStatus("paid")} disabled={isUpdating}>
+              Mark paid
             </Button>
           </>
-        )}
-      </div>
+        );
+      default:
+        return null;
+    }
+  })();
 
-      {/* Modals */}
+  return (
+    <div className="space-y-4">
+      <PcfCrumbs items={[{ label: pcvLabel }]} />
+      <PageShell
+        title={pcvLabel}
+        subtitle={`${payee || "No payee"} · ${formatPcfDate(transaction.date)}`}
+        actions={headerActions}
+      >
+        <Alert tone="danger" title="Action failed" open={!!actionError}>
+          {actionError ?? ""}
+        </Alert>
+
+        {/* Status line: badge, muted facts, then this step's buttons. */}
+        <Card className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-3">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+            <PcfStatusBadge status={transaction.status} liquidated={transaction.is_liquidated} />
+            <span>Updated {formatStamp(transaction.updated_at ?? transaction.created_at)}</span>
+          </div>
+          {workflow ? <div className="flex flex-wrap items-center gap-2">{workflow}</div> : null}
+        </Card>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <KpiCard label="Amount out" value={amountOut} prefix="₱" decimals={2} context={amountOut > 0 ? "Paid from the fund" : "No cash out"} />
+          <KpiCard label="Amount in" value={amountIn} prefix="₱" decimals={2} context={amountIn > 0 ? "Added to the fund" : "No cash in"} />
+          <KpiCard label="Fund balance after" value={Number(transaction.balance ?? 0)} prefix="₱" decimals={2} context="Running balance" />
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <Card className="gap-5 p-5 lg:col-span-2">
+            <h2 className="text-base font-medium">Details</h2>
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <DetailRow
+                label="Date"
+                value={
+                  <Link className="underline-offset-4 hover:underline" href={`/pcf?from=${transaction.date}&to=${transaction.date}`}>
+                    {formatPcfDate(transaction.date)}
+                  </Link>
+                }
+              />
+              <DetailRow label="PCV no." value={getDisplayValue(transaction.pcv_number)} mono />
+              <DetailRow
+                label="Payee"
+                value={
+                  payee ? (
+                    <Link className="underline-offset-4 hover:underline" href={`/pcf?q=${encodeURIComponent(payee)}`}>
+                      {payee}
+                    </Link>
+                  ) : (
+                    "—"
+                  )
+                }
+              />
+              <DetailRow label="Invoice no." value={getDisplayValue(transaction.invoice_no)} mono />
+              <DetailRow label="Type" value={TYPE_LABEL[transaction.transaction_type] ?? "—"} />
+              <DetailRow label="Liquidated" value={transaction.liquidated_at ? formatStamp(transaction.liquidated_at) : "Not yet"} />
+            </div>
+            <DetailRow
+              label="Description"
+              value={<span className="whitespace-pre-wrap">{transaction.description?.trim() || "No description."}</span>}
+            />
+            {transaction.notes?.trim() ? <DetailRow label="Notes" value={transaction.notes} /> : null}
+          </Card>
+
+          <Card className="gap-4 p-5">
+            <InViewTitle text="History" as="h2" className="text-base font-medium" />
+            {history.length ? (
+              <Timeline events={history} now={now} label="Voucher history" timeZone="Asia/Manila" locale="en-PH" headingLevel={3} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No history recorded.</p>
+            )}
+          </Card>
+        </div>
+      </PageShell>
+
       <PcfConfirmModal
         action="void"
         isOpen={isVoidModalOpen}
@@ -507,24 +369,20 @@ export function ViewPcfPage() {
         onConfirm={handleConfirmVoid}
         pcvNumber={getDisplayValue(transaction.pcv_number)}
         payee={getDisplayValue(transaction.payee)}
-        amount={Number(transaction.amount_out || transaction.amount_in || 0)}
+        amount={amountOf(transaction)}
       />
 
       <ConfirmDeleteDialog
         isOpen={isDeleteOpen}
-        title="Delete PCV"
+        title="Delete voucher"
         isDeleting={isDeleting}
         error={deleteError}
         onClose={() => setIsDeleteOpen(false)}
         onConfirm={handleConfirmDelete}
       >
         <div className="font-medium">{getDisplayValue(transaction.pcv_number)}</div>
-        <div className="text-muted-foreground">
-          {getDisplayValue(transaction.payee)} · ₱
-          {Number(transaction.amount_out || transaction.amount_in || 0).toLocaleString("en-PH", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}
+        <div className="text-muted-foreground tabular-nums">
+          {getDisplayValue(transaction.payee)} · {formatPeso(amountOf(transaction))}
         </div>
       </ConfirmDeleteDialog>
 
@@ -535,37 +393,8 @@ export function ViewPcfPage() {
         action={approveRejectModal.action}
         pcvNumber={getDisplayValue(transaction.pcv_number)}
         payee={getDisplayValue(transaction.payee)}
-        amount={Number(transaction.amount_out || transaction.amount_in || 0)}
+        amount={amountOf(transaction)}
       />
-    </div>
-  );
-}
-
-function AmountRow({
-  label,
-  value,
-  strong,
-}: {
-  label: string;
-  value: number;
-  strong?: boolean;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div
-        className={
-          strong
-            ? "text-2xl font-semibold tabular-nums"
-            : "text-xl font-medium tabular-nums"
-        }
-      >
-        ₱
-        {value.toLocaleString("en-PH", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}
-      </div>
     </div>
   );
 }

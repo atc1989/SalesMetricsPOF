@@ -1,15 +1,22 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useState } from "react";
 import { createPortal } from "react-dom";
+
+import { Checkbox } from "@/components/arc/checkbox/checkbox";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { PageShell } from "@/components/layout/PageShell";
+import { Input } from "@/components/ui/input";
 import { RecentPrintsTable } from "./RecentPrintsTable";
 import {
-  FormBottomActions,
-  FormToolbar,
+  FormActions,
+  FormSection,
+  FormStatus,
+  PrintHint,
   PrintMeta,
+  TextField,
   loadSavedForm,
   printText,
   usePrintTracking,
-  type EventFormProps,
 } from "./EventFormParts";
 import "./SpecialCompanyEventsForm.css";
 
@@ -180,18 +187,12 @@ const formatPerson = (name: string, title: string) => {
   return `${cleanName} (${cleanTitle})`;
 };
 
-export function SpecialCompanyEventsForm({
-  showBackButton = true,
-  embedded = false,
-  showToolbar = true,
-  showPrintRoot = true,
-  showActions = true,
-  onRegisterActions,
-}: EventFormProps) {
+export function SpecialCompanyEventsForm() {
   const [formState, setFormState] = useState<FormState>(initialState);
-  const tracking = usePrintTracking("SC");
+  const tracking = usePrintTracking("SC", (payload) => setFormState(normalizeSpecialCompanyEventsState(payload)));
 
-  const steps = useMemo(() => formState.steps, [formState.steps]);
+  const steps = formState.steps;
+  const doneCount = steps.filter((step) => step.done).length;
 
   const updateStep = (index: number, updates: Partial<StepState>) => {
     setFormState((prev) => {
@@ -201,8 +202,15 @@ export function SpecialCompanyEventsForm({
     });
   };
 
+  const field = (key: Exclude<keyof FormState, "steps">) => ({
+    value: formState[key],
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      setFormState((prev) => ({ ...prev, [key]: event.target.value })),
+  });
+
   const handleSave = () => {
     localStorage.setItem(storageKey, JSON.stringify(formState));
+    return true;
   };
 
   const handleLoad = () =>
@@ -211,32 +219,15 @@ export function SpecialCompanyEventsForm({
     );
 
   const handleClear = () => {
-    if (!window.confirm("Clear this form?")) return;
     setFormState(initialState);
     localStorage.removeItem(storageKey);
+    tracking.reset();
   };
 
   const handlePrint = () => tracking.print(formState as Record<string, unknown>);
 
-  useEffect(() => {
-    onRegisterActions?.({
-      getState: () => formState,
-      setState: (nextState) => setFormState(normalizeSpecialCompanyEventsState(nextState)),
-      resetState: () => setFormState(initialState),
-      save: handleSave,
-      load: handleLoad,
-      clear: handleClear,
-      print: handlePrint,
-    });
-  }, [onRegisterActions, formState]);
-
-  const handleLoadSubmission = (id: string) =>
-    tracking.loadSubmission(id, (payload) =>
-      setFormState(normalizeSpecialCompanyEventsState(payload)),
-    );
-
   const printRoot =
-    showPrintRoot && typeof document !== "undefined"
+    typeof document !== "undefined"
       ? createPortal(
           <div id="print-root" className="print-only">
             <PrintMeta referenceNo={tracking.referenceNo} printedAt={tracking.printedAt} />
@@ -302,136 +293,74 @@ export function SpecialCompanyEventsForm({
       : null;
 
   return (
-    <div
-      className={
-        embedded ? "sce-page form-page form-page--embedded" : "sce-page min-h-screen bg-muted/50 form-page form-page--standalone"
+    <PageShell
+      title="Special company event"
+      subtitle="Flow checklist for an event with a guest speaker."
+      actions={
+        <FormActions
+          onSave={handleSave}
+          onLoad={handleLoad}
+          onClear={handleClear}
+          onPrint={handlePrint}
+          isPrinting={tracking.isPrinting}
+        />
       }
     >
-      <div className={embedded ? "form-page-body" : "pt-16 form-page-body"}>
-        <div
-          className={
-            embedded ? "sce-shell form-shell" : "sce-shell form-shell max-w-[1100px] mx-auto px-4 md:px-6 py-6 md:py-8"
+      <div className="no-print space-y-6">
+        <FormStatus tracking={tracking} />
+
+        <FormSection title="Event">
+          <div className="grid gap-4 md:grid-cols-[2fr_1fr_2fr]">
+            <TextField label="Event details" {...field("eventDetails")} />
+            <TextField label="Event date" type="date" {...field("eventDate")} />
+            <TextField label="Location or address" {...field("locationAddress")} />
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Flow checklist"
+          aside={
+            <TextMorph className="text-sm text-muted-foreground tabular-nums">
+              {`${doneCount} of ${steps.length} done`}
+            </TextMorph>
           }
         >
-          {showToolbar && <FormToolbar showBackButton={showBackButton} />}
-
-          <div className="screen-form no-print form-screen">
-            <div className="form-screen__body">
-              <header className="sce-screen-head">
-                <div className="sce-title">SPECIAL COMPANY EVENTS</div>
-                <div className="sce-title-sub">(with speaker)</div>
-                <div className="sce-title-sub">FLOW CHECKLIST:</div>
-              </header>
-
-            <div className="sce-top-fields">
-              <label className="sce-field">
-                <span>Event Details</span>
-                <input
-                  type="text"
-                  value={formState.eventDetails}
-                  onChange={(event) => setFormState((prev) => ({ ...prev, eventDetails: event.target.value }))}
+          <div className="divide-y">
+            <div className="hidden grid-cols-2 gap-4 pb-2 text-[13px] text-muted-foreground md:grid">
+              <span>Step</span>
+              <span>Assigned to</span>
+            </div>
+            {steps.map((step, index) => (
+              <div key={step.key} className="grid items-center gap-x-4 gap-y-1 py-1.5 md:grid-cols-2">
+                <Checkbox
+                  label={step.label}
+                  checked={step.done}
+                  onCheckedChange={(checked) => updateStep(index, { done: checked === true })}
                 />
-              </label>
-              <label className="sce-field">
-                <span>Event Date</span>
-                <input
-                  type="date"
-                  value={formState.eventDate}
-                  onChange={(event) => setFormState((prev) => ({ ...prev, eventDate: event.target.value }))}
+                <Input
+                  aria-label={`Assigned to: ${step.label}`}
+                  value={step.assigned}
+                  onChange={(event) => updateStep(index, { assigned: event.target.value })}
                 />
-              </label>
-              <label className="sce-field">
-                <span>Location/Address</span>
-                <input
-                  type="text"
-                  value={formState.locationAddress}
-                  onChange={(event) => setFormState((prev) => ({ ...prev, locationAddress: event.target.value }))}
-                />
-              </label>
-            </div>
-
-            <div className="sce-checklist">
-              <div className="sce-checklist-header">
-                <div>Step</div>
-                <div>Assigned Personal</div>
               </div>
-              {steps.map((step, index) => (
-                <div key={step.key} className="sce-checklist-row">
-                  <label className="sce-step">
-                    <input
-                      type="checkbox"
-                      checked={step.done}
-                      onChange={(event) => updateStep(index, { done: event.target.checked })}
-                    />
-                    <span>{step.label}</span>
-                  </label>
-                  <input
-                    className="sce-assigned-input"
-                    type="text"
-                    value={step.assigned}
-                    onChange={(event) => updateStep(index, { assigned: event.target.value })}
-                  />
-                </div>
-              ))}
-            </div>
-
-            <div className="sce-footer-grid">
-              <div className="sce-footer-block">
-                <label className="sce-field">
-                  <span>Prepared By (Name)</span>
-                  <input
-                    type="text"
-                    value={formState.preparedByName}
-                    onChange={(event) => setFormState((prev) => ({ ...prev, preparedByName: event.target.value }))}
-                  />
-                </label>
-                <label className="sce-field">
-                  <span>Position/Title (optional)</span>
-                  <input
-                    type="text"
-                    value={formState.preparedByTitle}
-                    onChange={(event) => setFormState((prev) => ({ ...prev, preparedByTitle: event.target.value }))}
-                  />
-                </label>
-              </div>
-              <div className="sce-footer-block">
-                <label className="sce-field">
-                  <span>Checked By (Name)</span>
-                  <input
-                    type="text"
-                    value={formState.checkedByName}
-                    onChange={(event) => setFormState((prev) => ({ ...prev, checkedByName: event.target.value }))}
-                  />
-                </label>
-                <label className="sce-field">
-                  <span>Position/Title (optional)</span>
-                  <input
-                    type="text"
-                    value={formState.checkedByTitle}
-                    onChange={(event) => setFormState((prev) => ({ ...prev, checkedByTitle: event.target.value }))}
-                  />
-                </label>
-              </div>
-            </div>
-
-              <RecentPrintsTable formType="SC" rows={tracking.recentPrints} onLoad={handleLoadSubmission} />
-            </div>
-
-            {showActions ? (
-              <FormBottomActions
-                onSave={handleSave}
-                onLoad={handleLoad}
-                onClear={handleClear}
-                onPrint={handlePrint}
-                isPrinting={tracking.isPrinting}
-              />
-            ) : null}
+            ))}
           </div>
+        </FormSection>
 
-          {printRoot}
-        </div>
+        <FormSection title="Sign-off">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField label="Prepared by" {...field("preparedByName")} />
+            <TextField label="Position (optional)" {...field("preparedByTitle")} />
+            <TextField label="Checked by" {...field("checkedByName")} />
+            <TextField label="Position (optional)" {...field("checkedByTitle")} />
+          </div>
+        </FormSection>
+
+        <PrintHint />
+        <RecentPrintsTable formType="SC" refreshKey={tracking.printCount} />
       </div>
-    </div>
+
+      {printRoot}
+    </PageShell>
   );
 }
-

@@ -1,16 +1,23 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Plus, Trash2 } from "lucide-react";
+
+import { DataPanel } from "@/components/layout/DataPanel";
+import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RecentPrintsTable } from "./RecentPrintsTable";
 import {
-  FormBottomActions,
-  FormToolbar,
+  FormActions,
+  FormSection,
+  FormStatus,
+  PrintHint,
   PrintMeta,
+  TextField,
   loadSavedForm,
   usePrintTracking,
-  type EventFormProps,
 } from "./EventFormParts";
 import "./ProspectInvitationForm.css";
 
@@ -86,18 +93,10 @@ const normalizeProspectPayload = (value: unknown) => {
 const hasRowContent = (row: ProspectRow) =>
   row.leaderName.trim() || row.guestName.trim() || row.date1.trim() || row.date2.trim() || row.remarks.trim();
 
-export function ProspectInvitationForm({
-  showBackButton = true,
-  embedded = false,
-  showToolbar = true,
-  showPrintRoot = true,
-  showActions = true,
-  onRegisterActions,
-}: EventFormProps) {
+export function ProspectInvitationForm() {
   const [rows, setRows] = useState<ProspectRow[]>(createInitialRows);
   const [checkedBy, setCheckedBy] = useState("");
   const [approvedBy, setApprovedBy] = useState<string[]>(DEFAULT_APPROVED_BY);
-  const tracking = usePrintTracking("PI");
 
   const printableRows = useMemo(() => {
     const filled = rows.filter(hasRowContent);
@@ -132,57 +131,34 @@ export function ProspectInvitationForm({
     });
   };
 
-  const handleSave = () => {
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({
-        rows,
-        checkedBy,
-        approvedBy,
-      }),
-    );
-  };
-
   const applyPayload = (value: unknown) => {
     const normalized = normalizeProspectPayload(value);
     setRows(normalized.rows);
     setCheckedBy(normalized.checkedBy);
     setApprovedBy(normalized.approvedBy);
   };
+  const tracking = usePrintTracking("PI", applyPayload);
+  const guestCount = rows.filter((row) => row.guestName.trim()).length;
 
-  const handleLoad = () =>
-    loadSavedForm(storageKey, (saved) => applyPayload(JSON.parse(saved)));
+  const handleSave = () => {
+    localStorage.setItem(storageKey, JSON.stringify({ rows, checkedBy, approvedBy }));
+    return true;
+  };
+
+  const handleLoad = () => loadSavedForm(storageKey, (saved) => applyPayload(JSON.parse(saved)));
 
   const handleClear = () => {
-    if (!window.confirm("Clear this form?")) return;
     setRows(createInitialRows());
     setCheckedBy("");
     setApprovedBy([...DEFAULT_APPROVED_BY]);
     localStorage.removeItem(storageKey);
+    tracking.reset();
   };
 
   const handlePrint = () => tracking.print({ rows, checkedBy, approvedBy });
 
-  useEffect(() => {
-    onRegisterActions?.({
-      getState: () => ({ rows, checkedBy, approvedBy }),
-      setState: applyPayload,
-      resetState: () => {
-        setRows(createInitialRows());
-        setCheckedBy("");
-        setApprovedBy([...DEFAULT_APPROVED_BY]);
-      },
-      save: handleSave,
-      load: handleLoad,
-      clear: handleClear,
-      print: handlePrint,
-    });
-  }, [onRegisterActions, rows, checkedBy, approvedBy]);
-
-  const handleLoadSubmission = (id: string) => tracking.loadSubmission(id, applyPayload);
-
   const printRoot =
-    showPrintRoot && typeof document !== "undefined"
+    typeof document !== "undefined"
       ? createPortal(
           <div id="print-root" className="print-only prospect-print-only">
             <PrintMeta referenceNo={tracking.referenceNo} printedAt={tracking.printedAt} />
@@ -230,152 +206,114 @@ export function ProspectInvitationForm({
         )
       : null;
 
+  const columns: { key: keyof ProspectRow; label: string; type?: string }[] = [
+    { key: "leaderName", label: "Leader" },
+    { key: "guestName", label: "Guest" },
+    { key: "date1", label: "First call or P2P", type: "date" },
+    { key: "date2", label: "Follow-up", type: "date" },
+    { key: "remarks", label: "Remarks" },
+  ];
+
   return (
-    <div
-      className={
-        embedded ? "prospect-page form-page form-page--embedded" : "prospect-page min-h-screen bg-muted/50 form-page form-page--standalone"
+    <PageShell
+      title="Prospect invitation"
+      subtitle="Guests each leader invites, with two follow-up dates."
+      actions={
+        <FormActions
+          onSave={handleSave}
+          onLoad={handleLoad}
+          onClear={handleClear}
+          onPrint={handlePrint}
+          isPrinting={tracking.isPrinting}
+        />
       }
     >
-      <div className={embedded ? "form-page-body" : "pt-16 form-page-body"}>
-        <div
-          className={
-            embedded ? "form-shell w-full" : "form-shell w-full max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-8"
+      <div className="no-print space-y-6">
+        <FormStatus tracking={tracking} />
+
+        <DataPanel
+          title="Guests"
+          description={`${guestCount} ${guestCount === 1 ? "guest" : "guests"} listed. The first ${MAX_ROWS_FOR_ONE_PAGE} filled rows fit on the printed page.`}
+          actions={
+            <Button type="button" variant="outline" size="sm" onClick={handleAddRow}>
+              <Plus />
+              Add row
+            </Button>
           }
         >
-          {showToolbar && <FormToolbar showBackButton={showBackButton} />}
+          <Table className="min-w-[860px]">
+            <TableHeader>
+              <TableRow>
+                {columns.map((column, index) => (
+                  <TableHead key={column.key} className={index === 0 ? "pl-5" : index === columns.length - 1 ? "pr-5" : undefined}>
+                    {column.label}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row, rowIndex) => (
+                <TableRow key={rowIndex} className="hover:bg-transparent">
+                  {columns.map((column, index) => (
+                    <TableCell
+                      key={column.key}
+                      className={index === 0 ? "pl-5" : index === columns.length - 1 ? "pr-5" : undefined}
+                    >
+                      <Input
+                        type={column.type}
+                        aria-label={`${column.label}, row ${rowIndex + 1}`}
+                        className={column.type === "date" ? "tabular-nums" : undefined}
+                        value={row[column.key]}
+                        onChange={(e) => updateRow(rowIndex, column.key, e.target.value)}
+                      />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DataPanel>
 
-          <div className="screen-form no-print prospect-screen-form form-screen">
-            <div className="form-screen__body">
-              <header className="prospect-screen-head">
-                <h1>PROSPECT INVITATION GUIDE</h1>
-              </header>
-
-              <div className="prospect-table-wrap w-full overflow-x-auto">
-                <table className="prospect-screen-table min-w-[1100px] w-full border-separate border-spacing-y-2">
-                  <thead>
-                    <tr>
-                      <th className="px-2 align-middle">Leader&apos;s Name</th>
-                      <th className="px-2 align-middle">Name of Guest</th>
-                      <th className="px-2 align-middle">Call/P2P: Date 1</th>
-                      <th className="px-2 align-middle">Call/P2P: Date 2 (Follow-Up)</th>
-                      <th className="px-2 align-middle">Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row, index) => (
-                      <tr key={index}>
-                        <td className="px-2 align-middle">
-                          <input
-                            className="w-full min-w-0"
-                            value={row.leaderName}
-                            onChange={(e) => updateRow(index, "leaderName", e.target.value)}
-                          />
-                        </td>
-                        <td className="px-2 align-middle">
-                          <input
-                            className="w-full min-w-0"
-                            value={row.guestName}
-                            onChange={(e) => updateRow(index, "guestName", e.target.value)}
-                          />
-                        </td>
-                        <td className="px-2 align-middle">
-                          <input
-                            type="date"
-                            className="w-full min-w-0"
-                            value={row.date1}
-                            onChange={(e) => updateRow(index, "date1", e.target.value)}
-                          />
-                        </td>
-                        <td className="px-2 align-middle">
-                          <input
-                            type="date"
-                            className="w-full min-w-0"
-                            value={row.date2}
-                            onChange={(e) => updateRow(index, "date2", e.target.value)}
-                          />
-                        </td>
-                        <td className="px-2 align-middle">
-                          <input
-                            className="w-full min-w-0"
-                            value={row.remarks}
-                            onChange={(e) => updateRow(index, "remarks", e.target.value)}
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="prospect-row-actions">
-                <button
-                  type="button"
-                  onClick={handleAddRow}
-                  className="no-print bg-black text-white border border-black hover:bg-gray-900 active:bg-black px-4 py-2 rounded-md inline-flex items-center gap-2"
-                >
-                  <Plus className="h-4 w-4 text-white" />
-                  Add Row
-                </button>
-              </div>
-
-              <div className="prospect-approval-block">
-                <label className="prospect-approval-row">
-                  <span>Checked by</span>
-                  <input
-                    type="text"
-                    value={checkedBy}
-                    onChange={(event) => setCheckedBy(event.target.value)}
+        <FormSection title="Sign-off">
+          <div className="grid gap-4 md:grid-cols-2">
+            <TextField label="Checked by" value={checkedBy} onChange={(event) => setCheckedBy(event.target.value)} />
+            <fieldset className="flex min-w-0 flex-col gap-1.5">
+              <legend className="mb-1.5 text-[13px] text-muted-foreground">Approved by</legend>
+              {approvedBy.map((name, index) => (
+                <div className="flex items-center gap-2" key={`approved-${index}`}>
+                  <Input
+                    aria-label={`Approver ${index + 1}`}
+                    value={name}
+                    onChange={(event) => updateApprovedBy(index, event.target.value)}
                   />
-                </label>
-
-                <div className="prospect-approval-group">
-                  <span className="prospect-approval-label">Approved by</span>
-                  <div className="prospect-approval-list">
-                    {approvedBy.map((name, index) => (
-                      <div className="prospect-approval-item" key={`approved-${index}`}>
-                        <input
-                          type="text"
-                          value={name}
-                          onChange={(event) => updateApprovedBy(index, event.target.value)}
-                        />
-                        <Button variant="outline" size="sm" className="no-print"
-                          onClick={() => removeApprovedByRow(index)}
-                          disabled={approvedBy.length <= 1}
-                          aria-label="Remove approved by"
-                        >
-                          <Trash2 data-icon="inline-start" />
-                          Remove
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="prospect-approval-actions">
-                    <Button variant="outline" size="sm" className="no-print" onClick={addApprovedByRow}>
-                      <Plus className="form-btn__icon" />
-                      Add approved by
+                  {approvedBy.length > 1 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeApprovedByRow(index)}
+                      aria-label={`Remove approver ${index + 1}`}
+                    >
+                      <Trash2 />
                     </Button>
-                  </div>
+                  ) : null}
                 </div>
+              ))}
+              <div>
+                <Button type="button" variant="ghost" size="sm" onClick={addApprovedByRow}>
+                  <Plus />
+                  Add approver
+                </Button>
               </div>
-
-              <RecentPrintsTable formType="PI" rows={tracking.recentPrints} onLoad={handleLoadSubmission} />
-            </div>
-
-            {showActions ? (
-              <FormBottomActions
-                onSave={handleSave}
-                onLoad={handleLoad}
-                onClear={handleClear}
-                onPrint={handlePrint}
-                isPrinting={tracking.isPrinting}
-              />
-            ) : null}
+            </fieldset>
           </div>
+        </FormSection>
 
-          {printRoot}
-        </div>
+        <PrintHint />
+        <RecentPrintsTable formType="PI" refreshKey={tracking.printCount} />
       </div>
-    </div>
+
+      {printRoot}
+    </PageShell>
   );
 }
-

@@ -1,13 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { RefreshCw, Users } from "lucide-react";
+import { Alert } from "@/components/arc/alert/alert";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { InViewTitle } from "@/components/arc/in-view-title/in-view-title";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
 import { AgentCardGrid } from "@/components/dashboard/AgentCardGrid";
 import { AgentDetailsModal } from "@/components/dashboard/AgentDetailsModal";
 import { SummaryCardGrid } from "@/components/dashboard/SummaryCardGrid";
 import { TimeRangeSelector } from "@/components/dashboard/TimeRangeSelector";
+import { shortDate } from "@/components/dashboard/format";
+import { addDays, reportToday } from "@/components/daily-sales/tabs/reportToday";
 import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/Modal";
+import { Card } from "@/components/ui/card";
 import { AgentPerformance, TimeRange } from "@/types/dashboard";
 import { SalesDataset, type SalesPerformanceResponse, emptyDataset } from "@/types/sales";
 
@@ -18,44 +27,28 @@ type SalesSyncResponse = {
   upsertRangeCount?: number | null;
 };
 
-function toIsoDate(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
+type SyncResult = { tone: "success" | "danger"; title: string; detail: string };
 
 function resolveDateRange(range: TimeRange, customStartDate: string, customEndDate: string) {
-  const today = new Date();
-  const endDate = toIsoDate(today);
-
   if (range === "custom" && customStartDate && customEndDate) {
     return { dateFrom: customStartDate, dateTo: customEndDate };
   }
-
-  if (range === "weekly") {
-    const start = new Date(today);
-    start.setDate(today.getDate() - 6);
-    return { dateFrom: toIsoDate(start), dateTo: endDate };
-  }
-
-  if (range === "monthly") {
-    const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    return { dateFrom: toIsoDate(start), dateTo: endDate };
-  }
-
-  return { dateFrom: endDate, dateTo: endDate };
+  if (range === "weekly") return { dateFrom: addDays(reportToday, -6), dateTo: reportToday };
+  if (range === "monthly") return { dateFrom: `${reportToday.slice(0, 8)}01`, dateTo: reportToday };
+  return { dateFrom: reportToday, dateTo: reportToday };
 }
 
 export default function SalesPage() {
-  const [range, setRange] = useState<TimeRange>("daily");
-  const [customStartDate, setCustomStartDate] = useState("");
-  const [customEndDate, setCustomEndDate] = useState("");
+  const [range, setRange] = useState<TimeRange>("monthly");
+  const [customStartDate, setCustomStartDate] = useState(addDays(reportToday, -29));
+  const [customEndDate, setCustomEndDate] = useState(reportToday);
   const [selectedAgent, setSelectedAgent] = useState<AgentPerformance | null>(null);
-  const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [syncMessage, setSyncMessage] = useState("Sales sync has not started.");
+  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [dataset, setDataset] = useState<SalesDataset>(emptyDataset);
+  const [dataset, setDataset] = useState<SalesDataset | null>(null);
 
   const { dateFrom, dateTo } = useMemo(
     () => resolveDateRange(range, customStartDate, customEndDate),
@@ -82,42 +75,30 @@ export default function SalesPage() {
 
         setDataset(payload.data);
       } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") {
-          return;
-        }
-
+        if (error instanceof Error && error.name === "AbortError") return;
         setErrorMessage(error instanceof Error ? error.message : "Unable to load live sales data.");
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     }
 
     void loadSalesPerformance();
-
-    return () => {
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [dateFrom, dateTo, refreshTick]);
 
-  const rankedAgents = [...dataset.agents].sort(
+  const shownDataset = dataset ?? emptyDataset;
+  const rankedAgents = [...shownDataset.agents].sort(
     (a, b) => b.conversionRate - a.conversionRate || b.sales - a.sales,
   );
   const selectedAgentRank = selectedAgent
     ? rankedAgents.findIndex((agent) => agent.id === selectedAgent.id) + 1
     : null;
-
-  const handleRefresh = () => {
-    setRefreshTick((value) => value + 1);
-  };
+  const period = dateFrom === dateTo ? shortDate(dateTo) : `${shortDate(dateFrom)} to ${shortDate(dateTo)}`;
 
   const handleSyncSales = async () => {
-    if (isSyncing) {
-      return;
-    }
-
-    setIsSyncOpen(true);
+    if (isSyncing) return;
     setIsSyncing(true);
-    setSyncMessage("Syncing sales from GG...");
+    setSyncResult(null);
 
     try {
       const response = await fetch("/api/sales/sync", {
@@ -131,18 +112,19 @@ export default function SalesPage() {
         throw new Error(payload.message ?? "Sales sync failed.");
       }
 
-      const fetched = payload.ggFetched ?? 0;
-      const rangeCountText =
+      const fetched = (payload.ggFetched ?? 0).toLocaleString("en-PH");
+      const rangeCount =
         typeof payload.upsertRangeCount === "number"
-          ? ` Range count: ${payload.upsertRangeCount.toLocaleString()}.`
+          ? ` ${payload.upsertRangeCount.toLocaleString("en-PH")} rows now in range.`
           : "";
-
-      setSyncMessage(`Sync complete. GG fetched ${fetched.toLocaleString()} row(s).${rangeCountText}`);
+      setSyncResult({ tone: "success", title: "Sales synced", detail: `GG returned ${fetched} rows for ${period}.${rangeCount}` });
       setRefreshTick((value) => value + 1);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Sales sync failed.";
-      setSyncMessage(message);
-      setErrorMessage(message);
+      setSyncResult({
+        tone: "danger",
+        title: "Sync failed",
+        detail: error instanceof Error ? error.message : "Sales sync failed. Try again.",
+      });
     } finally {
       setIsSyncing(false);
     }
@@ -151,42 +133,90 @@ export default function SalesPage() {
   return (
     <>
       <PageShell
-        title="Sales API Dashboard"
-        subtitle={dataset.label}
+        title="Sales API"
+        subtitle={`Leader performance from GG sales and expenses, ${period}`}
         headerCenter={
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <TimeRangeSelector
-              value={range}
-              onChange={setRange}
-              customStartDate={customStartDate}
-              customEndDate={customEndDate}
-              onCustomStartDateChange={setCustomStartDate}
-              onCustomEndDateChange={setCustomEndDate}
-            />
-            <Button variant="secondary" size="sm" onClick={handleRefresh} disabled={isLoading}>
-              Refresh
-            </Button>
-          </div>
+          <TimeRangeSelector
+            value={range}
+            onChange={setRange}
+            customStartDate={customStartDate}
+            customEndDate={customEndDate}
+            onCustomStartDateChange={setCustomStartDate}
+            onCustomEndDateChange={setCustomEndDate}
+            maxDate={reportToday}
+          />
         }
         actions={
-          <Button onClick={handleSyncSales} disabled={isLoading || isSyncing}>
-            Sync Sales
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setRefreshTick((value) => value + 1)}
+              disabled={isLoading}
+            >
+              <RefreshCw aria-hidden="true" />
+              Refresh
+            </Button>
+            <Button onClick={handleSyncSales} disabled={isLoading || isSyncing}>
+              <TextMorph>{isSyncing ? "Syncing" : "Sync sales"}</TextMorph>
+            </Button>
+          </>
         }
       >
-        {isLoading ? <p className="text-sm text-muted-foreground">Loading latest sales performance...</p> : null}
-        {errorMessage ? <p className="text-sm text-amber-500">{errorMessage}</p> : null}
-        {!isLoading && !errorMessage && dataset.agents.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No data for selected range.</p>
+        {syncResult ? (
+          <Alert tone={syncResult.tone} title={syncResult.title} onDismiss={() => setSyncResult(null)}>
+            {syncResult.detail}
+          </Alert>
         ) : null}
-        <SummaryCardGrid key={`summary-${refreshTick}`} stats={dataset.summary} />
-        <AgentCardGrid key={`agents-${refreshTick}`} agents={dataset.agents} onAgentSelect={setSelectedAgent} />
+
+        {errorMessage ? (
+          <Alert tone="danger" title="Could not load sales performance">
+            <span className="flex flex-wrap items-center gap-3">
+              {errorMessage}
+              <Button variant="outline" size="sm" onClick={() => setRefreshTick((value) => value + 1)}>
+                Try again
+              </Button>
+            </span>
+          </Alert>
+        ) : null}
+
+        <SummaryCardGrid stats={shownDataset.summary} />
+
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <InViewTitle text="Leaders" as="h2" className="text-lg font-medium" />
+            <TextShimmer active={isLoading} className="text-sm text-muted-foreground">
+              {isLoading ? "Loading leader performance" : `${shownDataset.agents.length} leaders, sorted by performance`}
+            </TextShimmer>
+          </div>
+
+          {isLoading && !dataset ? (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {[0, 1, 2].map((key) => (
+                <Card key={key} className="p-5">
+                  <Skeleton avatar lines={3} label="Loading leader" />
+                </Card>
+              ))}
+            </div>
+          ) : !errorMessage && shownDataset.agents.length === 0 ? (
+            <Card className="py-0">
+              <EmptyState
+                icon={<Users size={24} />}
+                title="No leader sales in this range"
+                description="Pick a longer range, or sync sales from GG for these dates."
+                action={
+                  <Button variant="outline" onClick={handleSyncSales} disabled={isSyncing}>
+                    Sync these dates
+                  </Button>
+                }
+              />
+            </Card>
+          ) : (
+            <AgentCardGrid agents={shownDataset.agents} onAgentSelect={setSelectedAgent} />
+          )}
+        </section>
       </PageShell>
 
       <AgentDetailsModal agent={selectedAgent} rank={selectedAgentRank} onClose={() => setSelectedAgent(null)} />
-      <Modal isOpen={isSyncOpen} title="Sync Sales" onClose={() => setIsSyncOpen(false)}>
-        {isSyncing ? "Sync in progress..." : syncMessage}
-      </Modal>
     </>
   );
 }

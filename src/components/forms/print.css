@@ -1,0 +1,32 @@
+/* Print rules for the three event forms: only the portaled #print-root reaches paper.
+   Scoped with :has so pages without a #print-root print as before. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  body:has(> #print-root) {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  body:has(> #print-root) > :not(#print-root) {
+    display: none !important;
+  }
+
+  #print-root {
+    display: block !important;
+    width: 100%;
+    color: #000;
+  }
+
+  #print-root .print-section {
+    break-inside: avoid;
+  }
+}

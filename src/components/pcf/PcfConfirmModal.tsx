@@ -40,25 +40,25 @@ const ACTIONS: Record<
 > = {
   approve: {
     icon: CheckCircle2,
-    title: "Approve PCV",
+    title: "Approve voucher",
     description:
-      "Mark this petty cash voucher as approved. It can then be liquidated or marked as paid.",
-    confirmLabel: "Confirm Approval",
+      "The voucher can then be liquidated and marked paid.",
+    confirmLabel: "Approve",
     confirmVariant: "default",
   },
   reject: {
     icon: ShieldAlert,
-    title: "Reject PCV",
-    description: "Return this petty cash voucher to draft so it can be edited and resubmitted.",
-    confirmLabel: "Confirm Rejection",
+    title: "Reject voucher",
+    description: "The requester can edit the voucher and resubmit it.",
+    confirmLabel: "Reject",
     confirmVariant: "destructive",
   },
   void: {
     icon: AlertTriangle,
-    title: "Void PCV",
+    title: "Void voucher",
     description:
-      "Voiding this petty cash voucher will permanently cancel it. The entry stays in history for audit but can no longer be paid. This action cannot be undone.",
-    confirmLabel: "Confirm Void",
+      "The voucher stays in history for audit but can no longer be paid. This cannot be undone.",
+    confirmLabel: "Void voucher",
     confirmVariant: "destructive",
   },
 };
@@ -90,7 +90,7 @@ export function PcfConfirmModal({
         </AlertDialogHeader>
 
         <ModalSummary
-          referenceLabel="PCV No."
+          referenceLabel="PCV no."
           reference={pcvNumber}
           amountLabel="Amount"
           amount={amount}

@@ -1,15 +1,17 @@
 'use client';
 
-import { useState } from 'react';
-import { CircleAlert, Search } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CircleAlert, PackageSearch, Printer } from 'lucide-react';
+import { Alert } from '@/components/arc/alert/alert';
+import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import { SearchField } from '@/components/arc/search-field/search-field';
+import { Skeleton } from '@/components/arc/skeleton/skeleton';
+import { TextMorph } from '@/components/arc/text-morph/text-morph';
+import { DataPanel } from '@/components/layout/DataPanel';
+import { FilterBar, FilterField } from '@/components/layout/FilterBar';
+import { KpiCard } from '@/components/layout/KpiCard';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from '@/components/ui/input-group';
 import { notifyError } from '@/lib/notify';
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from '@/lib/dailySalesDisplay';
 import {
@@ -22,6 +24,7 @@ import {
 import { useSkuCatalog } from '@/lib/useSkuPricing';
 import { openPrintWindow } from '@/lib/print/openPrintWindow';
 import { escapeHtml } from '@/lib/salesReportPrint';
+import { formatPeso, reportToday } from './reportToday';
 
 type InventoryReportRow = {
   id: string;
@@ -86,7 +89,7 @@ type DailyInventoryApiResponse = {
   rows?: DailyInventoryApiRow[];
 };
 
-const formatAmount = (value: number) => `PHP ${value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+const formatAmount = formatPeso;
 
 const formatModeOfPayment = (...values: Array<string | null | undefined>) => {
   const uniqueModes = values
@@ -457,50 +460,89 @@ const formatDateDMYY = (value: string) => {
   return `${day}/${month}/${year}`;
 };
 
+// Column order shared by the header, rows and totals: [key, label].
+const COUNT_COLUMNS: Array<[keyof ReturnType<typeof sumInventoryRows>, string]> = [
+  ['platinum', 'Platinum'],
+  ['gold', 'Gold'],
+  ['silver', 'Silver'],
+  ['oldPlatinum', 'Old platinum'],
+  ['oldGold', 'Old gold'],
+  ['oldSilver', 'Old silver'],
+  ['synbioticBottle', 'SynBIOTIC+ bottle'],
+  ['synbioticBlister', 'SynBIOTIC+ blister'],
+  ['voucher', 'Voucher'],
+  ['employeeDiscount', 'Employee discount'],
+  ['silverBag', 'Silver bag'],
+  ['blueBag', 'Blue bag'],
+  ['brochure', 'Brochure'],
+  ['trifold', 'Trifold'],
+  ['flyers', 'Flyers'],
+  ['tumbler', 'Tumbler'],
+];
+const MOVEMENT_COLUMNS: Array<[keyof ReturnType<typeof sumInventoryRows>, string]> = [
+  ['numberOfBottles', 'Bottles'],
+  ['numberOfBlisters', 'Blisters'],
+  ['releasedBottle', 'Released (bottle)'],
+  ['releasedBlister', 'Released (blister)'],
+  ['toFollowBottle', 'To follow (bottle)'],
+  ['toFollowBlister', 'To follow (blister)'],
+];
+
+const th = 'whitespace-nowrap px-3 py-2.5 font-medium';
+const numTh = `${th} text-right`;
+const td = 'whitespace-nowrap px-3 py-2';
+const numTd = `${td} text-right tabular-nums`;
+
 export function InventoryReportTab() {
   const { catalog } = useSkuCatalog();
-  const defaultInventoryDate = new Date().toISOString().slice(0, 10);
-  const [pendingFromDate, setPendingFromDate] = useState('');
-  const [pendingToDate, setPendingToDate] = useState('');
+  const [pendingFromDate, setPendingFromDate] = useState(reportToday);
+  const [pendingToDate, setPendingToDate] = useState(reportToday);
   const [searchQuery, setSearchQuery] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [rows, setRows] = useState<InventoryReportRow[]>([]);
-  const [hasLoaded, setHasLoaded] = useState(false);
   const [displayDateRange, setDisplayDateRange] = useState(
-    `${formatDateDMYY(defaultInventoryDate)} To ${formatDateDMYY(defaultInventoryDate)}`
+    `${formatDateDMYY(reportToday)} To ${formatDateDMYY(reportToday)}`
   );
 
-  const onGenerate = async () => {
-    if (!pendingFromDate || !pendingToDate) {
-      notifyError(CircleAlert, 'Pick a From and To date first.');
+  const loadInventory = async (from: string, to: string) => {
+    const response = await fetch(
+      `/api/reports/daily-inventory?dateFrom=${encodeURIComponent(from)}&dateTo=${encodeURIComponent(to)}`
+    );
+    const payload = (await response.json()) as DailyInventoryApiResponse;
+
+    if (!response.ok || !payload.success) {
+      throw new Error(payload.message ?? 'Request failed');
+    }
+
+    return (payload.rows ?? []).map((row, index) => mapApiRowToReportRow(row, index, catalog));
+  };
+
+  const showResult = (load: Promise<InventoryReportRow[]>) =>
+    load
+      .then(setRows)
+      .catch(() => {
+        setRows([]);
+        setErrorMessage('Failed to load inventory report.');
+      })
+      .finally(() => setIsLoading(false));
+
+  // Open on today's movements. Loading starts true, so the effect only sets state from the fetch callbacks.
+  useEffect(() => {
+    void showResult(loadInventory(reportToday, reportToday));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const onGenerate = () => {
+    if (!pendingFromDate || !pendingToDate || pendingFromDate > pendingToDate) {
+      notifyError(CircleAlert, 'Pick a From date on or before the To date.');
       return;
     }
 
     setDisplayDateRange(`${formatDateDMYY(pendingFromDate)} To ${formatDateDMYY(pendingToDate)}`);
     setIsLoading(true);
     setErrorMessage('');
-
-    try {
-      const response = await fetch(
-        `/api/reports/daily-inventory?dateFrom=${encodeURIComponent(pendingFromDate)}&dateTo=${encodeURIComponent(pendingToDate)}`
-      );
-      const payload = (await response.json()) as DailyInventoryApiResponse;
-
-      if (!response.ok || !payload.success) {
-        throw new Error(payload.message ?? 'Request failed');
-      }
-
-      const mappedRows = (payload.rows ?? []).map((row, index) => mapApiRowToReportRow(row, index, catalog));
-      setRows(mappedRows);
-      setHasLoaded(true);
-    } catch {
-      setRows([]);
-      setErrorMessage('Failed to load inventory report.');
-      setHasLoaded(true);
-    } finally {
-      setIsLoading(false);
-    }
+    void showResult(loadInventory(pendingFromDate, pendingToDate));
   };
 
   const onPrint = () => {
@@ -508,220 +550,149 @@ export function InventoryReportTab() {
     openPrintWindow('Inventory Report', printHtml);
   };
 
-  const sortedRows = sortInventoryRowsAscending(rows);
-  const totals = sumInventoryRows(sortedRows);
+  const visibleRows = useMemo(() => {
+    const search = searchQuery.trim().toLowerCase();
+    const sorted = sortInventoryRowsAscending(rows);
+    if (!search) return sorted;
+    return sorted.filter((row) =>
+      [row.name, row.ggTransNo, row.pofNumber, row.modeOfPayment, row.memberType]
+        .join(' ')
+        .toLowerCase()
+        .includes(search),
+    );
+  }, [rows, searchQuery]);
+  const totals = sumInventoryRows(visibleRows);
+  const rangeText = displayDateRange.replace(' To ', ' to ');
 
   return (
-    <section id="inventory-report" className="mt-4 w-full min-w-0 space-y-4 overflow-hidden">
-      <Card className="p-3">
-        <div className="grid gap-2 md:grid-cols-4">
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            <label htmlFor="transDateFrom">FROM</label>
-            <DatePicker
-              id="transDateFrom"
-              value={pendingFromDate}
-              onChange={setPendingFromDate}
-              placeholder="From"
-            />
-          </div>
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            <label htmlFor="transDateTo">TO</label>
-            <DatePicker
-              id="transDateTo"
-              value={pendingToDate}
-              onChange={setPendingToDate}
-              placeholder="To"
-            />
-          </div>
-          <div className="flex items-end">
-            <Button
-              id="generateDailyInventory"
-              className="w-full md:w-auto"
-              onClick={onGenerate}
-              disabled={isLoading}
-            >
-              {isLoading ? 'Generating...' : 'Generate Report'}
-            </Button>
-          </div>
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            <label htmlFor="tblDailyInventorySearch">SEARCH</label>
-            <InputGroup>
-              <InputGroupAddon>
-                <Search />
-              </InputGroupAddon>
-              <InputGroupInput
-                id="tblDailyInventorySearch"
-                type="text"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search table…"
-              />
-            </InputGroup>
-          </div>
-        </div>
-      </Card>
+    <section id="inventory-report" className="w-full min-w-0 space-y-6">
+      <FilterBar>
+        <FilterField label="From" htmlFor="transDateFrom" className="max-w-52">
+          <DatePicker id="transDateFrom" value={pendingFromDate} onChange={setPendingFromDate} placeholder="From" />
+        </FilterField>
+        <FilterField label="To" htmlFor="transDateTo" className="max-w-52">
+          <DatePicker id="transDateTo" value={pendingToDate} onChange={setPendingToDate} placeholder="To" />
+        </FilterField>
+        <Button id="generateDailyInventory" onClick={onGenerate} disabled={isLoading}>
+          <TextMorph>{isLoading ? 'Generating' : 'Generate report'}</TextMorph>
+        </Button>
+        <FilterField label="Search" htmlFor="tblDailyInventorySearch" className="[&_label]:sr-only">
+          <SearchField
+            id="tblDailyInventorySearch"
+            label="Search"
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            placeholder="Name, POF, trans no."
+          />
+        </FilterField>
+      </FilterBar>
 
-      <Card id="cntnrDailyInventory" className="overflow-hidden p-0">
-        <div className="flex items-center justify-between px-4 py-3">
-          <span id="spnTransDate" className="text-sm text-muted-foreground">
-            {displayDateRange}
-          </span>
-          <Button id="printDailyInventory" data-print-exclude="true" size="sm" variant="secondary" onClick={onPrint}>
+      {errorMessage ? (
+        <Alert tone="danger" title="Could not load the inventory report">
+          {errorMessage} Check the dates and generate the report again.
+        </Alert>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <KpiCard label="Bottles out" value={totals.numberOfBottles} context={`${totals.releasedBottle.toLocaleString('en-PH')} released`} />
+        <KpiCard label="Blisters out" value={totals.numberOfBlisters} context={`${totals.releasedBlister.toLocaleString('en-PH')} released`} />
+        <KpiCard
+          label="To follow"
+          value={totals.toFollowBottle + totals.toFollowBlister}
+          context={`${totals.toFollowBottle.toLocaleString('en-PH')} bottles, ${totals.toFollowBlister.toLocaleString('en-PH')} blisters`}
+        />
+        <KpiCard label="Amount" value={totals.amount} prefix="₱" decimals={2} context={rangeText} />
+      </div>
+
+      <DataPanel
+        title="Inventory report"
+        description={`${visibleRows.length.toLocaleString('en-PH')} line${visibleRows.length === 1 ? '' : 's'} · ${rangeText}`}
+        actions={
+          <Button id="printDailyInventory" data-print-exclude="true" variant="outline" onClick={onPrint}>
+            <Printer />
             Print
           </Button>
-        </div>
-        {errorMessage ? (
-          <p className="px-4 pb-2 text-xs text-amber-500">{errorMessage}</p>
-        ) : null}
-        <div className="app-table-scroll w-full">
-          <table id="tblDailyInventory" className="min-w-[2400px] text-sm">
-            <thead className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th rowSpan={2} className="px-3 py-2">
-                  name
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  GG TRANS NO.
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  POF NUMBER
-                </th>
-                <th colSpan={6} className="px-3 py-2 text-center">
-                  PACKAGE TYPE
-                </th>
-                <th colSpan={4} className="px-3 py-2 text-center">
-                  RETAIL
-                </th>
-                <th colSpan={6} className="px-3 py-2 text-center">
-                  OTHERS
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  NUMBER OF BOTTLES
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  NUMBER OF BLISTERS
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  RELEASED (BOTTLE)
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  RELEASED (BLISTER)
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  TO FOLLOW (BOTTLE)
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  TO FOLLOW (BLISTER)
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  amount
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  MODE OF PAYMENT
-                </th>
-                <th rowSpan={2} className="px-3 py-2">
-                  MEMBER TYPE
-                </th>
-              </tr>
-              <tr>
-                <th className="px-3 py-2">PLATINUM</th>
-                <th className="px-3 py-2">GOLD</th>
-                <th className="px-3 py-2">SILVER</th>
-                <th className="px-3 py-2">OLD PLATINUM</th>
-                <th className="px-3 py-2">OLD GOLD</th>
-                <th className="px-3 py-2">OLD SILVER</th>
-                <th className="px-3 py-2">SYNBIOTIC+ (BOTTLE)</th>
-                <th className="px-3 py-2">SYNBIOTIC+ (BLISTER)</th>
-                <th className="px-3 py-2">VOUCHER</th>
-                <th className="px-3 py-2">EMPLOYEE DISCOUNT</th>
-                <th className="px-3 py-2">SILVER BAG</th>
-                <th className="px-3 py-2">BLUE BAG</th>
-                <th className="px-3 py-2">BROCHURE</th>
-                <th className="px-3 py-2">TRIFOLD</th>
-                <th className="px-3 py-2">FLYERS</th>
-                <th className="px-3 py-2">TUMBLER</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedRows.length === 0 ? (
+        }
+      >
+        <span id="spnTransDate" className="sr-only">{displayDateRange}</span>
+        {isLoading ? (
+          <div className="p-5">
+            <Skeleton lines={5} label="Loading inventory report" />
+          </div>
+        ) : visibleRows.length === 0 ? (
+          <EmptyState
+            icon={<PackageSearch size={24} />}
+            title={searchQuery && rows.length > 0 ? 'No lines match your search' : 'No inventory movement in this range'}
+            description={
+              searchQuery && rows.length > 0
+                ? 'Try a shorter search or clear it.'
+                : 'Pick a wider From and To range, then generate the report.'
+            }
+            action={
+              searchQuery && rows.length > 0 ? (
+                <Button variant="outline" onClick={() => setSearchQuery('')}>
+                  Clear search
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div id="cntnrDailyInventory" className="app-table-scroll w-full">
+            <table id="tblDailyInventory" className="min-w-[2400px] text-sm">
+              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                 <tr>
-                  <td colSpan={28} className="px-3 py-6 text-center text-muted-foreground">
-                    {hasLoaded
-                      ? 'No inventory results for selected range'
-                      : 'No inventory rows found for the selected filters.'}
-                  </td>
+                  <th rowSpan={2} className={th}>Name</th>
+                  <th rowSpan={2} className={th}>GG trans no.</th>
+                  <th rowSpan={2} className={th}>POF number</th>
+                  <th colSpan={6} className={`${th} border-l border-border text-center`}>Package type</th>
+                  <th colSpan={4} className={`${th} border-l border-border text-center`}>Retail</th>
+                  <th colSpan={6} className={`${th} border-l border-border text-center`}>Others</th>
+                  {MOVEMENT_COLUMNS.map(([key, label]) => (
+                    <th key={key} rowSpan={2} className={numTh}>{label}</th>
+                  ))}
+                  <th rowSpan={2} className={numTh}>Amount</th>
+                  <th rowSpan={2} className={th}>Payment</th>
+                  <th rowSpan={2} className={th}>Member type</th>
                 </tr>
-              ) : (
-                sortedRows.map((row) => (
-                  <tr key={row.id} className="border-t border-border">
-                    <td className="px-3 py-2">{row.name}</td>
-                    <td className="px-3 py-2">{row.ggTransNo}</td>
-                    <td className="px-3 py-2">{row.pofNumber}</td>
-                    <td className="px-3 py-2">{row.platinum}</td>
-                    <td className="px-3 py-2">{row.gold}</td>
-                    <td className="px-3 py-2">{row.silver}</td>
-                    <td className="px-3 py-2">{row.oldPlatinum}</td>
-                    <td className="px-3 py-2">{row.oldGold}</td>
-                    <td className="px-3 py-2">{row.oldSilver}</td>
-                    <td className="px-3 py-2">{row.synbioticBottle}</td>
-                    <td className="px-3 py-2">{row.synbioticBlister}</td>
-                    <td className="px-3 py-2">{row.voucher}</td>
-                    <td className="px-3 py-2">{row.employeeDiscount}</td>
-                    <td className="px-3 py-2">{row.silverBag}</td>
-                    <td className="px-3 py-2">{row.blueBag}</td>
-                    <td className="px-3 py-2">{row.brochure}</td>
-                    <td className="px-3 py-2">{row.trifold}</td>
-                    <td className="px-3 py-2">{row.flyers}</td>
-                    <td className="px-3 py-2">{row.tumbler}</td>
-                    <td className="px-3 py-2">{row.numberOfBottles}</td>
-                    <td className="px-3 py-2">{row.numberOfBlisters}</td>
-                    <td className="px-3 py-2">{row.releasedBottle}</td>
-                    <td className="px-3 py-2">{row.releasedBlister}</td>
-                    <td className="px-3 py-2">{row.toFollowBottle}</td>
-                    <td className="px-3 py-2">{row.toFollowBlister}</td>
-                    <td className="px-3 py-2">PHP {row.amount.toLocaleString()}</td>
-                    <td className="px-3 py-2">{row.modeOfPayment}</td>
-                    <td className="px-3 py-2">{row.memberType}</td>
+                <tr className="border-t border-border">
+                  {COUNT_COLUMNS.map(([key, label]) => (
+                    <th key={key} className={numTh}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((row) => (
+                  <tr key={row.id} className="border-t border-border transition-colors hover:bg-muted/40">
+                    <td className={td}>{row.name}</td>
+                    <td className={`${td} text-muted-foreground`}>{row.ggTransNo}</td>
+                    <td className={`${td} font-medium tabular-nums`}>{row.pofNumber}</td>
+                    {COUNT_COLUMNS.map(([key]) => (
+                      <td key={key} className={`${numTd} ${row[key] === 0 ? 'text-muted-foreground' : ''}`}>{row[key]}</td>
+                    ))}
+                    {MOVEMENT_COLUMNS.map(([key]) => (
+                      <td key={key} className={numTd}>{row[key]}</td>
+                    ))}
+                    <td className={numTd}>{formatPeso(row.amount)}</td>
+                    <td className={td}>{row.modeOfPayment}</td>
+                    <td className={td}>{row.memberType}</td>
                   </tr>
-                ))
-              )}
-            </tbody>
-            <tfoot className="bg-muted/50 font-semibold text-muted-foreground">
-              <tr>
-                <td colSpan={3} className="px-3 py-2">
-                  TOTAL
-                </td>
-                <td className="px-3 py-2">{totals.platinum}</td>
-                <td className="px-3 py-2">{totals.gold}</td>
-                <td className="px-3 py-2">{totals.silver}</td>
-                <td className="px-3 py-2">{totals.oldPlatinum}</td>
-                <td className="px-3 py-2">{totals.oldGold}</td>
-                <td className="px-3 py-2">{totals.oldSilver}</td>
-                <td className="px-3 py-2">{totals.synbioticBottle}</td>
-                <td className="px-3 py-2">{totals.synbioticBlister}</td>
-                <td className="px-3 py-2">{totals.voucher}</td>
-                <td className="px-3 py-2">{totals.employeeDiscount}</td>
-                <td className="px-3 py-2">{totals.silverBag}</td>
-                <td className="px-3 py-2">{totals.blueBag}</td>
-                <td className="px-3 py-2">{totals.brochure}</td>
-                <td className="px-3 py-2">{totals.trifold}</td>
-                <td className="px-3 py-2">{totals.flyers}</td>
-                <td className="px-3 py-2">{totals.tumbler}</td>
-                <td className="px-3 py-2">{totals.numberOfBottles}</td>
-                <td className="px-3 py-2">{totals.numberOfBlisters}</td>
-                <td className="px-3 py-2">{totals.releasedBottle}</td>
-                <td className="px-3 py-2">{totals.releasedBlister}</td>
-                <td className="px-3 py-2">{totals.toFollowBottle}</td>
-                <td className="px-3 py-2">{totals.toFollowBlister}</td>
-                <td className="px-3 py-2">PHP {totals.amount.toLocaleString()}</td>
-                <td className="px-3 py-2" />
-                <td className="px-3 py-2" />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Card>
-
+                ))}
+              </tbody>
+              <tfoot className="border-t border-border bg-muted/50 font-medium">
+                <tr>
+                  <td colSpan={3} className={td}>Total</td>
+                  {[...COUNT_COLUMNS, ...MOVEMENT_COLUMNS].map(([key]) => (
+                    <td key={key} className={numTd}>{totals[key]}</td>
+                  ))}
+                  <td className={numTd}>{formatPeso(totals.amount)}</td>
+                  <td className={td} />
+                  <td className={td} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+      </DataPanel>
     </section>
   );
 }

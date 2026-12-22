@@ -16,6 +16,7 @@ import { roundMoney } from "@/lib/coerce";
 
 export interface ListBudgetsParams {
   status?: BudgetStatus;
+  vendorId?: string;
   search?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -25,6 +26,7 @@ export interface ListBudgetsParams {
 
 export interface ListBudgetsForExportParams {
   status?: BudgetStatus;
+  vendorId?: string;
   search?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -36,6 +38,11 @@ export type ServiceError =
       code: "DUPLICATE_PRF";
       message: string;
     };
+
+type BreakdownSummaryRow = { bill_id: string; payment_method?: string | null; category?: string | null };
+
+const BUDGET_HISTORY_SELECT =
+  "submitted_at,approved_at,approval_notes,rejected_at,paid_at,payment_reference,voided_at,void_reason";
 
 const BUDGET_BREAKDOWN_BASE_SELECT =
   "id,bill_id,payment_method,description,amount,bank_name,bank_account_name,bank_account_no";
@@ -81,6 +88,7 @@ function buildBudgetDetailsSelect(includeCategory: boolean) {
       created_by,
       created_at,
       updated_at,
+      ${BUDGET_HISTORY_SELECT},
       vendor:vendors!inner(id,name,address),
       breakdowns:bill_breakdowns(${breakdownSelect})
     `;
@@ -114,7 +122,7 @@ async function fetchBudgetBreakdownSummaries(budgetIds: string[]) {
   }
 
   return {
-    data: (fallback.data ?? []).map((row: any) => ({ ...row, category: null })),
+    data: (fallback.data ?? []).map((row: BreakdownSummaryRow) => ({ ...row, category: null })),
     hasCategory: false,
     error: null as PostgrestError | null
   };
@@ -249,6 +257,10 @@ export async function listBudgets(params: ListBudgetsParams) {
     request = request.eq("status", params.status);
   }
 
+  if (params.vendorId) {
+    request = request.eq("vendor_id", params.vendorId);
+  }
+
   if (params.dateFrom) {
     request = request.gte("request_date", params.dateFrom);
   }
@@ -301,7 +313,7 @@ export async function listBudgets(params: ListBudgetsParams) {
 
   const paymentMethodsByBudget = new Map<string, Set<string>>();
   const categoriesByBudget = new Map<string, Set<string>>();
-  (breakdowns ?? []).forEach((breakdown: any) => {
+  (breakdowns ?? []).forEach((breakdown: BreakdownSummaryRow) => {
     if (!paymentMethodsByBudget.has(breakdown.bill_id)) {
       paymentMethodsByBudget.set(breakdown.bill_id, new Set());
     }
@@ -360,6 +372,10 @@ export async function listBudgetsForExport(params: ListBudgetsForExportParams) {
 
     if (params.status) {
       request = request.eq("status", params.status);
+    }
+
+    if (params.vendorId) {
+      request = request.eq("vendor_id", params.vendorId);
     }
 
     if (params.dateFrom) {
@@ -431,7 +447,7 @@ export async function listBudgetsForExport(params: ListBudgetsForExportParams) {
       return { data: [], error: breakdownError.message };
     }
 
-    (breakdowns ?? []).forEach((breakdown: any) => {
+    (breakdowns ?? []).forEach((breakdown: BreakdownSummaryRow) => {
       if (!paymentMethodsByBudget.has(breakdown.bill_id)) {
         paymentMethodsByBudget.set(breakdown.bill_id, new Set());
       }
@@ -510,7 +526,7 @@ export async function getBudgetById(id: string) {
     data = fallbackResult.data
       ? {
           ...fallbackResult.data,
-          breakdowns: (fallbackResult.data.breakdowns ?? []).map((breakdown: any) => ({
+          breakdowns: (fallbackResult.data.breakdowns ?? []).map((breakdown: BudgetBreakdown) => ({
             ...breakdown,
             category: null
           }))
@@ -551,10 +567,18 @@ export async function getBudgetById(id: string) {
         total_amount: data.total_amount,
         created_by: data.created_by,
         created_at: data.created_at,
-        updated_at: data.updated_at
+        updated_at: data.updated_at,
+        submitted_at: data.submitted_at,
+        approved_at: data.approved_at,
+        approval_notes: data.approval_notes,
+        rejected_at: data.rejected_at,
+        paid_at: data.paid_at,
+        payment_reference: data.payment_reference,
+        voided_at: data.voided_at,
+        void_reason: data.void_reason
       },
       vendor: Array.isArray(data.vendor) ? data.vendor[0] : data.vendor,
-      breakdowns: (data.breakdowns ?? []).map((breakdown: any) => ({
+      breakdowns: (data.breakdowns ?? []).map((breakdown: BudgetBreakdown) => ({
         ...breakdown,
         amount: roundMoney(breakdown.amount)
       })),
@@ -698,12 +722,27 @@ export async function updateBudget(id: string, payload: UpdateBillPayload) {
   return { data: updated as Budget, error: null as string | null };
 }
 
-export async function updateBudgetStatus(id: string, status: BudgetStatus, rejectionReason?: string | null) {
-  const trimmedReason = (rejectionReason || "").trim();
-  const updatePayload = {
+// Each move stamps when (and by whom) it happened, so the view page can draw the approval history.
+const STATUS_STAMP: Partial<Record<BudgetStatus, { at: string; by: string; note?: string }>> = {
+  awaiting_approval: { at: "submitted_at", by: "submitted_by" },
+  approved: { at: "approved_at", by: "approved_by", note: "approval_notes" },
+  rejected: { at: "rejected_at", by: "rejected_by", note: "rejection_reason" },
+  paid: { at: "paid_at", by: "paid_by" },
+  void: { at: "voided_at", by: "voided_by", note: "void_reason" }
+};
+
+export async function updateBudgetStatus(id: string, status: BudgetStatus, notes?: string | null) {
+  const { data: auth } = await supabase.auth.getUser();
+  const stamp = STATUS_STAMP[status];
+  const updatePayload: Record<string, unknown> = {
     status,
-    rejection_reason: status === "rejected" ? trimmedReason || null : null
+    rejection_reason: null
   };
+  if (stamp) {
+    updatePayload[stamp.at] = new Date().toISOString();
+    updatePayload[stamp.by] = auth.user?.id ?? null;
+    if (stamp.note) updatePayload[stamp.note] = (notes || "").trim() || null;
+  }
 
   const { data, error } = await supabase
     .from("bills")
@@ -726,7 +765,8 @@ export async function updateBudgetStatus(id: string, status: BudgetStatus, rejec
       total_amount,
       created_by,
       created_at,
-      updated_at
+      updated_at,
+      ${BUDGET_HISTORY_SELECT}
     `
     )
     .single();
@@ -736,6 +776,42 @@ export async function updateBudgetStatus(id: string, status: BudgetStatus, rejec
   }
 
   return { data: data as Budget, error: null as string | null };
+}
+
+export type BudgetSummary = Record<BudgetStatus, { count: number; amount: number }>;
+
+/** Count and peso total per status for the list's KPI row and status counts. Ignores the status filter on purpose. */
+export async function getBudgetSummary(params: Omit<ListBudgetsParams, "status" | "page" | "pageSize">) {
+  // ponytail: one request, capped by PostgREST max-rows (1000). Move to a SQL view or RPC past that.
+  let request = supabase.from("bills").select("status,total_amount").limit(1000);
+
+  if (params.vendorId) request = request.eq("vendor_id", params.vendorId);
+  if (params.dateFrom) request = request.gte("request_date", params.dateFrom);
+  if (params.dateTo) request = request.lte("request_date", params.dateTo);
+
+  const searchTerm = normalizeBudgetSearchTerm(params.search);
+  if (searchTerm) {
+    const vendorSearch = await findVendorIdsForBudgetSearch(searchTerm);
+    if (vendorSearch.error) return { data: null as BudgetSummary | null, error: vendorSearch.error };
+    request = request.or(buildBudgetSearchOrFilter(searchTerm, vendorSearch.data));
+  }
+
+  const { data, error } = await request;
+  if (error) return { data: null as BudgetSummary | null, error: error.message };
+
+  const summary = Object.fromEntries(
+    (["draft", "awaiting_approval", "rejected", "approved", "paid", "void"] as BudgetStatus[]).map((s) => [
+      s,
+      { count: 0, amount: 0 }
+    ])
+  ) as BudgetSummary;
+  for (const row of data ?? []) {
+    const bucket = summary[row.status as BudgetStatus];
+    if (!bucket) continue;
+    bucket.count += 1;
+    bucket.amount = roundMoney(bucket.amount + Number(row.total_amount ?? 0));
+  }
+  return { data: summary, error: null as string | null };
 }
 
 export async function deleteBudget(id: string) {

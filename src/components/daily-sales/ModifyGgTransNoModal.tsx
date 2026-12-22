@@ -1,7 +1,9 @@
 "use client";
 
 import { KeyboardEvent, useRef } from "react";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/Modal";
 
 type ModifyRow = {
@@ -46,42 +48,40 @@ export function ModifyGgTransNoModal({
   return (
     <Modal
       isOpen={isOpen}
-      title="Modify GG Transaction Number"
+      title="Modify GG transaction number"
       onClose={onClose}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={isSaving}>
+          <Button variant="outline" onClick={onClose} disabled={isSaving}>
             Cancel
           </Button>
           <Button onClick={onSubmit} disabled={isSaving}>
-            {isSaving ? "Saving..." : "Save"}
+            <TextMorph>{isSaving ? "Saving" : "Save"}</TextMorph>
           </Button>
         </>
       }
     >
-      <div className="space-y-3">
-        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-          POF Number
-          <input
-            type="text"
-            value={row?.pofNumber ?? ""}
-            readOnly
-            className="h-10 rounded-md border border-input bg-muted/50 px-3 text-muted-foreground"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-          GG Transaction Number
-          <input
+      <div className="space-y-4">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="modify-gg-pof" className="text-[13px] text-muted-foreground">
+            POF number
+          </label>
+          <Input id="modify-gg-pof" value={row?.pofNumber ?? ""} readOnly />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="modify-gg-trans-no" className="text-[13px] text-muted-foreground">
+            GG transaction number
+          </label>
+          <Input
+            id="modify-gg-trans-no"
             key={row?.id ?? "empty"}
             ref={ggTransNoRef}
-            type="text"
             defaultValue={row?.ggTransNo ?? ""}
             required
             onKeyDown={onInputKeyDown}
             disabled={isSaving}
-            className="h-10 rounded-md border border-input px-3"
           />
-        </label>
+        </div>
       </div>
     </Modal>
   );

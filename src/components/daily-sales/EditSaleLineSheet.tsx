@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { Check } from "lucide-react";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert } from "@/components/arc/alert/alert";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -251,9 +252,8 @@ function SaleLineForm({
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <FieldGroup>
           {error ? (
-            <Alert variant="destructive">
-              <AlertTitle>Not everything was saved</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
+            <Alert tone="danger" title="Not everything was saved">
+              {error}
             </Alert>
           ) : null}
 
@@ -328,7 +328,7 @@ function SaleLineForm({
           Cancel
         </Button>
         <Button type="submit" disabled={saving || bottlesInvalid || !isChanged(form, saved)}>
-          {saving ? "Saving..." : "Save changes"}
+          <TextMorph>{saving ? "Saving" : "Save changes"}</TextMorph>
         </Button>
       </SheetFooter>
     </form>

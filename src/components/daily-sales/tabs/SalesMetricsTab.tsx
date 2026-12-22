@@ -1,240 +1,303 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ChartNoAxesColumn } from "lucide-react";
 
-import { AgentCardGrid } from "@/components/dashboard/AgentCardGrid";
-import { AgentDetailsModal } from "@/components/dashboard/AgentDetailsModal";
-import { SummaryCardGrid } from "@/components/dashboard/SummaryCardGrid";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert } from "@/components/arc/alert/alert";
+import { BarChart } from "@/components/arc/bar-chart/bar-chart";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { InViewTitle } from "@/components/arc/in-view-title/in-view-title";
+import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { SortableDataTable } from "@/components/arc/sortable-data-table/sortable-data-table";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
+import { FilterBar, FilterField } from "@/components/layout/FilterBar";
+import { KpiCard } from "@/components/layout/KpiCard";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
-import type { AgentPerformance, TimeRange } from "@/types/dashboard";
-import { type SalesDataset, type SalesPerformanceResponse, emptyDataset } from "@/types/sales";
-import { ranges } from "@/components/dashboard/TimeRangeSelector";
+import { Card } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
+import { toNumber } from "@/lib/coerce";
+import type { TimeRange } from "@/types/dashboard";
+import { addDays, formatPeso, reportToday } from "./reportToday";
 
-const toIsoDate = (date: Date) => date.toISOString().slice(0, 10);
+type LeaderRow = {
+  leader: string;
+  sales: number;
+  expenses: number;
+  ratio: number;
+  performance: number;
+  bottles: number;
+  newMembers: number;
+  activeMembers: number;
+};
 
-const resolveDateRange = (
-  range: TimeRange,
-  customStartDate: string,
-  customEndDate: string,
-) => {
-  const today = new Date();
-  const dateTo = toIsoDate(today);
+type Snapshot = { leaders: LeaderRow[]; targetRatio: number };
+type TrendDay = { date: string; sales: number };
 
-  if (range === "custom" && customStartDate && customEndDate) {
-    return { dateFrom: customStartDate, dateTo: customEndDate };
-  }
+const RANGE_OPTIONS: { value: TimeRange; label: string }[] = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "custom", label: "Custom" },
+];
 
-  if (range === "weekly") {
-    const start = new Date(today);
-    start.setDate(today.getDate() - 6);
-    return { dateFrom: toIsoDate(start), dateTo };
-  }
+const dayCount = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 1;
 
-  if (range === "monthly") {
-    const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    return { dateFrom: toIsoDate(start), dateTo };
-  }
+const resolveRange = (range: TimeRange, customFrom: string, customTo: string) => {
+  if (range === "custom") return { from: customFrom, to: customTo };
+  if (range === "weekly") return { from: addDays(reportToday, -6), to: reportToday };
+  if (range === "monthly") return { from: `${reportToday.slice(0, 8)}01`, to: reportToday };
+  return { from: reportToday, to: reportToday };
+};
 
-  return { dateFrom: dateTo, dateTo };
+const shortDate = (iso: string, withYear = false) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-PH", {
+    month: "short",
+    day: "numeric",
+    ...(withYear ? { year: "numeric" } : {}),
+  });
+
+const periodLabel = (from: string, to: string) =>
+  from === to ? shortDate(to, true) : `${shortDate(from)} to ${shortDate(to, true)}`;
+
+const toLeaderRows = (rows: unknown[]): Snapshot => {
+  const records = rows.filter((row): row is Record<string, unknown> => row !== null && typeof row === "object");
+  return {
+    targetRatio: toNumber(records[0]?.target_ratio),
+    leaders: records.map((row) => ({
+      leader: String(row.leader_name ?? "Unassigned"),
+      sales: toNumber(row.sales),
+      expenses: toNumber(row.expenses),
+      ratio: toNumber(row.actual_ratio),
+      performance: toNumber(row.perf_perc),
+      bottles: toNumber(row.bottle_count),
+      newMembers: toNumber(row.new_members),
+      activeMembers: toNumber(row.active_count),
+    })),
+  };
+};
+
+async function fetchSnapshot(from: string, to: string, signal: AbortSignal): Promise<Snapshot> {
+  const params = new URLSearchParams({ dateFrom: from, dateTo: to });
+  const response = await fetch(`/api/sales/performance?${params.toString()}`, { signal });
+  const payload = (await response.json()) as { success?: boolean; rawData?: unknown[]; message?: string };
+  if (!response.ok || !payload.success) throw new Error(payload.message ?? "Failed to load sales performance.");
+  return toLeaderRows(payload.rawData ?? []);
+}
+
+async function fetchTrend(from: string, to: string, signal: AbortSignal): Promise<TrendDay[]> {
+  const params = new URLSearchParams({ dateFrom: from, dateTo: to });
+  const response = await fetch(`/api/daily-sales/sales-trend?${params.toString()}`, { signal });
+  const payload = (await response.json()) as { success?: boolean; days?: TrendDay[]; message?: string };
+  if (!response.ok || !payload.success) throw new Error(payload.message ?? "Failed to load the sales trend.");
+  return payload.days ?? [];
+}
+
+const sum = (rows: LeaderRow[], key: keyof Omit<LeaderRow, "leader">) => rows.reduce((total, row) => total + row[key], 0);
+
+const changeText = (current: number, previous: number) => {
+  if (previous <= 0) return undefined;
+  const pct = ((current - previous) / previous) * 100;
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
 };
 
 export function SalesMetricsTab() {
-  const [range, setRange] = useState<TimeRange>("daily");
-  const [customStartDate, setCustomStartDate] = useState("");
-  const [customEndDate, setCustomEndDate] = useState("");
-  const [appliedCustomStartDate, setAppliedCustomStartDate] = useState("");
-  const [appliedCustomEndDate, setAppliedCustomEndDate] = useState("");
-  const [selectedAgent, setSelectedAgent] = useState<AgentPerformance | null>(null);
-  const [dataset, setDataset] = useState<SalesDataset>(emptyDataset);
-  const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [range, setRange] = useState<TimeRange>("weekly");
+  const [customFrom, setCustomFrom] = useState(addDays(reportToday, -29));
+  const [customTo, setCustomTo] = useState(reportToday);
+  const [appliedCustom, setAppliedCustom] = useState({ from: addDays(reportToday, -29), to: reportToday });
+  const [reloadKey, setReloadKey] = useState(0);
+  // The last finished load, keyed by what it was for; loading = no result yet for the current key.
+  const [result, setResult] = useState<{
+    key: string;
+    current?: Snapshot;
+    previous?: Snapshot;
+    trend?: TrendDay[];
+    error?: string;
+  } | null>(null);
 
-  const { dateFrom, dateTo } = useMemo(
-    () => resolveDateRange(range, appliedCustomStartDate, appliedCustomEndDate),
-    [range, appliedCustomStartDate, appliedCustomEndDate],
+  const { from, to } = useMemo(
+    () => resolveRange(range, appliedCustom.from, appliedCustom.to),
+    [range, appliedCustom],
   );
+  const span = dayCount(from, to);
+  // A single day has no trend of its own, so the chart shows the 14 days that end on it.
+  const trendFrom = span < 2 ? addDays(to, -13) : from;
+
+  const requestKey = `${from}|${to}|${reloadKey}`;
+  const isLoading = result?.key !== requestKey;
+  const current = result?.current ?? null;
+  const previous = result?.previous ?? null;
+  const trend = result?.trend ?? [];
+  const errorMessage = isLoading ? null : (result?.error ?? null);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    async function loadSalesPerformance() {
-      setIsLoading(true);
-      setErrorMessage(null);
+    Promise.all([
+      fetchSnapshot(from, to, controller.signal),
+      fetchSnapshot(addDays(from, -span), addDays(from, -1), controller.signal),
+      fetchTrend(trendFrom, to, controller.signal),
+    ])
+      .then(([currentSnapshot, previousSnapshot, trendDays]) =>
+        setResult({ key: requestKey, current: currentSnapshot, previous: previousSnapshot, trend: trendDays }),
+      )
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setResult((prev) => ({
+          ...prev,
+          key: requestKey,
+          error: error instanceof Error ? error.message : "Failed to load sales performance.",
+        }));
+      });
 
-      try {
-        const params = new URLSearchParams({ dateFrom, dateTo });
-        const response = await fetch(`/api/sales/performance?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        const payload = (await response.json()) as SalesPerformanceResponse;
+    return () => controller.abort();
+  }, [from, to, span, trendFrom, requestKey]);
 
-        if (!response.ok || !payload.success || !payload.data) {
-          throw new Error(payload.message ?? "Failed to load sales performance.");
-        }
+  const leaders = useMemo(() => current?.leaders ?? [], [current]);
+  const prevLeaders = previous?.leaders ?? [];
+  const totalSales = sum(leaders, "sales");
+  const totalExpenses = sum(leaders, "expenses");
+  const ratio = totalExpenses > 0 ? totalSales / totalExpenses : 0;
+  const comparedTo = span === 1 ? "vs the day before" : `vs the previous ${span} days`;
+  const period = periodLabel(from, to);
+  const customInvalid = !customFrom || !customTo || customFrom > customTo;
 
-        setDataset(payload.data);
-      } catch (error) {
-        if (error instanceof Error && error.name === "AbortError") return;
-        setErrorMessage("Failed to load sales performance.");
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    void loadSalesPerformance();
-
-    return () => {
-      controller.abort();
-    };
-  }, [dateFrom, dateTo]);
-
-  const rankedAgentStats = useMemo(
-    () =>
-      [...dataset.agents].sort(
-        (a, b) => b.conversionRate - a.conversionRate || b.sales - a.sales,
-      ),
-    [dataset.agents],
-  );
-
-  const selectedAgentRank = selectedAgent
-    ? rankedAgentStats.findIndex((agent) => agent.id === selectedAgent.id) + 1
-    : null;
-
-  const applyCustomDate = () => {
-    setAppliedCustomStartDate(customStartDate);
-    setAppliedCustomEndDate(customEndDate);
-  };
-
-  const isCustom = range === "custom";
+  const chartData = trend.map((day) => ({
+    key: day.date,
+    label: new Date(`${day.date}T00:00:00`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" }),
+    axisLabel: trend.length <= 7
+      ? new Date(`${day.date}T00:00:00`).toLocaleDateString("en-PH", { weekday: "short" })
+      : shortDate(day.date),
+    value: day.sales,
+  }));
 
   return (
-    <section id="sales-metrics" className="mt-4 space-y-4">
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <CardTitle>Sales Metrics</CardTitle>
-              <CardDescription>
-                Sales performance from the external sales API for the selected range.
-              </CardDescription>
-            </div>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={range}
-              onValueChange={(value) => value && setRange(value as TimeRange)}
-            >
-              {ranges.map((option) => (
-                <ToggleGroupItem key={option.value} value={option.value}>
-                  {option.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-        </CardHeader>
-        {isCustom && (
-          <CardContent>
-            <div
-              className={cn(
-                "flex flex-wrap items-end gap-2 transition-all duration-200 ease-out",
-                isCustom
-                  ? "pointer-events-auto translate-y-0 opacity-100"
-                  : "pointer-events-none translate-y-1 opacity-0",
-              )}
-            >
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="start-date"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  From
-                </label>
-                <Input
-                  id="start-date"
-                  type="date"
-                  value={customStartDate}
-                  onChange={(event) => setCustomStartDate(event.target.value)}
-                  className="h-9 w-[160px]"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor="end-date"
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  To
-                </label>
-                <Input
-                  id="end-date"
-                  type="date"
-                  value={customEndDate}
-                  onChange={(event) => setCustomEndDate(event.target.value)}
-                  className="h-9 w-[160px]"
-                />
-              </div>
-              <Button id="apply-custom-date" size="sm" onClick={applyCustomDate}>
-                Apply
-              </Button>
-            </div>
-          </CardContent>
-        )}
-      </Card>
-
-      {isLoading ? (
-        <Card>
-          <CardContent className="space-y-3 p-4">
-            <Skeleton className="h-4 w-1/3" />
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-4 w-2/5" />
-          </CardContent>
-        </Card>
-      ) : null}
+    <section id="sales-metrics" className="space-y-6">
+      <FilterBar>
+        <FilterField label="Range" className="flex-none">
+          <SegmentedControl
+            label="Range"
+            value={range}
+            onValueChange={(value) => setRange(value as TimeRange)}
+            options={RANGE_OPTIONS}
+          />
+        </FilterField>
+        {range === "custom" ? (
+          <>
+            <FilterField label="From" htmlFor="metricsFrom" className="max-w-56">
+              <DatePicker id="metricsFrom" value={customFrom} onChange={setCustomFrom} placeholder="From" />
+            </FilterField>
+            <FilterField label="To" htmlFor="metricsTo" className="max-w-56">
+              <DatePicker id="metricsTo" value={customTo} onChange={setCustomTo} placeholder="To" />
+            </FilterField>
+            <Button disabled={customInvalid} onClick={() => setAppliedCustom({ from: customFrom, to: customTo })}>
+              Apply
+            </Button>
+          </>
+        ) : null}
+        <p className="ml-auto self-center text-sm text-muted-foreground tabular-nums">
+          <TextMorph>{period}</TextMorph>
+        </p>
+      </FilterBar>
 
       {errorMessage ? (
-        <Alert variant="destructive">
-          <AlertTitle>Could not load sales performance</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
+        <Alert tone="danger" title="Could not load sales metrics">
+          <span className="flex flex-wrap items-center gap-3">
+            {errorMessage}
+            <Button size="sm" variant="outline" onClick={() => setReloadKey((key) => key + 1)}>
+              Try again
+            </Button>
+          </span>
         </Alert>
       ) : null}
 
-      <div id="summary-cards">
-        <SummaryCardGrid stats={dataset.summary} />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <KpiCard
+          label="Total sales"
+          value={totalSales}
+          prefix="₱"
+          decimals={2}
+          change={changeText(totalSales, sum(prevLeaders, "sales"))}
+          context={comparedTo}
+        />
+        <KpiCard
+          label="Bottles sold"
+          value={sum(leaders, "bottles")}
+          change={changeText(sum(leaders, "bottles"), sum(prevLeaders, "bottles"))}
+          context={comparedTo}
+        />
+        <KpiCard
+          label="New members"
+          value={sum(leaders, "newMembers")}
+          change={changeText(sum(leaders, "newMembers"), sum(prevLeaders, "newMembers"))}
+          context={comparedTo}
+        />
+        <KpiCard
+          label="Sales to expenses"
+          value={ratio}
+          suffix="x"
+          decimals={2}
+          context={current?.targetRatio ? `Target ${current.targetRatio.toFixed(2)}x` : `Expenses ${formatPeso(totalExpenses)}`}
+        />
       </div>
 
-      {!isLoading && !errorMessage && dataset.agents.length === 0 ? (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>No metrics for selected range</EmptyTitle>
-            <EmptyDescription>
-              Try a different time range to populate the chart and agent list.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <div id="agent-cards">
-          <AgentCardGrid agents={dataset.agents} onAgentSelect={setSelectedAgent} />
+      <Card className="gap-4 p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <InViewTitle text="Sales per day" as="h2" className="text-base font-medium" />
+          {isLoading ? <TextShimmer className="text-sm text-muted-foreground">Loading trend…</TextShimmer> : null}
         </div>
-      )}
+        {isLoading && trend.length === 0 ? (
+          <Skeleton lines={4} label="Loading sales trend" />
+        ) : trend.some((day) => day.sales > 0) ? (
+          <BarChart
+            data={chartData}
+            label="Sales"
+            period={periodLabel(trendFrom, to)}
+            valueLabel="Sales"
+            formatValue={(value) => `₱${Math.round(value).toLocaleString("en-PH")}`}
+          />
+        ) : (
+          <EmptyState
+            icon={<ChartNoAxesColumn size={24} />}
+            title="No sales in this range"
+            description="Pick Monthly or a wider custom range to see the trend."
+          />
+        )}
+      </Card>
 
-      <AgentDetailsModal
-        agent={selectedAgent}
-        rank={selectedAgentRank}
-        onClose={() => setSelectedAgent(null)}
-      />
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <InViewTitle text="Leaders" as="h2" className="text-base font-medium" />
+          <span className="text-sm text-muted-foreground">Group totals from the sales API for {period}</span>
+        </div>
+        {isLoading && leaders.length === 0 ? (
+          <Card className="p-5">
+            <Skeleton lines={5} label="Loading leaders" />
+          </Card>
+        ) : (
+          <SortableDataTable
+            rows={leaders}
+            rowKey="leader"
+            caption={`Leader sales for ${period}`}
+            itemName={{ one: "leader", other: "leaders" }}
+            emptyMessage="No leader sales in this range. Try Weekly or Monthly."
+            defaultSort={{ key: "sales", direction: "desc" }}
+            columns={[
+              { key: "leader", label: "Leader" },
+              { key: "sales", label: "Sales", numeric: true, render: (value) => formatPeso(Number(value)) },
+              { key: "expenses", label: "Expenses", numeric: true, render: (value) => formatPeso(Number(value)) },
+              { key: "ratio", label: "Ratio", numeric: true, render: (value) => `${Number(value).toFixed(2)}x` },
+              { key: "performance", label: "Performance", numeric: true, render: (value) => `${Number(value).toFixed(1)}%` },
+              { key: "bottles", label: "Bottles", numeric: true },
+              { key: "newMembers", label: "New members", numeric: true },
+              { key: "activeMembers", label: "Active members", numeric: true },
+            ]}
+          />
+        )}
+      </div>
     </section>
   );
 }

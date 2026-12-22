@@ -1,16 +1,17 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
+import { Alert } from '@/components/arc/alert/alert';
+import { AnimatedCounter } from '@/components/arc/animated-counter/animated-counter';
+import { TextMorph } from '@/components/arc/text-morph/text-morph';
+import { TextShimmer } from '@/components/arc/text-shimmer/text-shimmer';
+import { FilterField } from '@/components/layout/FilterBar';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { DatePicker } from '@/components/ui/date-picker';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { notifySuccess } from '@/lib/notify';
 import {
@@ -169,6 +170,9 @@ const encoderDiscountOptions: Array<{ label: string; value: number }> = [
 void discountOptions;
 
 const today = new Date().toISOString().slice(0, 10);
+
+const peso = (value: number) =>
+  `₱${value.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type UserSearchResult = {
   username: string;
@@ -385,6 +389,7 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const [paymentModeTwoError, setPaymentModeTwoError] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const isZeroDiscountPackage = form.packageType.startsWith('OLD_');
   const { catalog, loaded: isCatalogLoaded } = useSkuCatalog();
   const isBundledPackage = hasBundledPackageBlisters(form.packageType, catalog);
@@ -503,12 +508,8 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
 
   useEffect(() => {
     const query = form.username.trim();
-    if (query.length < 2) {
-      setUserSearchResults([]);
-      setUserSearchError(null);
-      setIsUserSearchLoading(false);
-      return;
-    }
+    // Under 2 letters nothing is searched; the render hides stale results instead of clearing state here.
+    if (query.length < 2) return;
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(async () => {
@@ -607,7 +608,9 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saveState === 'saving') return;
     setSubmitError(null);
+    setSaveState('saving');
 
     if (editId) {
       try {
@@ -626,8 +629,10 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
         }
 
         notifySuccess(Check, `Changes saved for POF ${form.pofNumber}`);
+        setSaveState('saved');
         onEditDone?.(true);
       } catch (error) {
+        setSaveState('idle');
         setSubmitError(error instanceof Error ? error.message : 'Failed to save changes.');
       }
       return;
@@ -653,7 +658,11 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
       if (nextPofNumber) {
         setForm((prev) => applyComputedFields({ ...prev, pofNumber: nextPofNumber }, initialManualOverrides, catalog));
       }
+      // The button reads "Sale saved" for a moment, then is ready for the next sale.
+      setSaveState('saved');
+      window.setTimeout(() => setSaveState('idle'), 1600);
     } catch (error) {
+      setSaveState('idle');
       setSubmitError(error instanceof Error ? error.message : 'Failed to save daily sales entry.');
     }
   };
@@ -770,605 +779,512 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
     );
   };
 
+  const saveLabels = isEditing
+    ? { idle: 'Save changes', saving: 'Saving changes', saved: 'Changes saved' }
+    : { idle: 'Save sale', saving: 'Saving sale', saved: 'Sale saved' };
+  const isMemberQuery = form.username.trim().length >= 2;
+  const isSplitPayment = hasSecondaryPayment(form.paymentModeTwo) && form.salesTwo > 0;
+
   return (
     <>
-      <section id="encoder" className="mt-4">
-        <Card>
-          <CardHeader>
-            {isEditing ? (
-              // Same as Cancel at the bottom: a way out without scrolling the whole form.
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="-ml-2.5 w-fit"
-                onClick={() => onEditDone?.(false)}
-              >
-                <ArrowLeft />
-                Back to Dashboard
-              </Button>
-            ) : null}
-            <CardTitle className="text-lg">{isEditing ? `Editing POF ${form.pofNumber}` : 'Encoder'}</CardTitle>
-            <CardDescription>
-              {isEditing
-                ? 'Correct this saved sale line. Other lines on the same POF are not changed.'
-                : 'Capture a new sale or member entry.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {submitError ? (
-              <p className="mb-3 text-sm text-destructive">{submitError}</p>
-            ) : null}
-            {isEditing && isEditLoading ? (
-              <p className="mb-3 text-sm text-muted-foreground">Loading sale...</p>
-            ) : null}
-            {editLoadError ? (
-              <div className="mb-3 flex items-center gap-3">
-                <p className="text-sm text-destructive">{editLoadError}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => onEditDone?.(false)}>
-                  Back to Dashboard
-                </Button>
-              </div>
-            ) : null}
-            <form id="salesForm" onSubmit={onSubmit} onReset={onReset}>
-            <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Sale Info</h2>
-                <p className="text-muted-foreground text-sm">
-                  Identification, member, and event for this entry.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:col-span-2">
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Event
-                <input
-                  id="event"
-                  value={form.event}
-                  onChange={(event) => updateField('event', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="date">Date</label>
-                <DatePicker
-                  id="date"
-                  value={form.date}
-                  onChange={onDateChange}
-                  placeholder="Pick a date"
-                />
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                POF Number
-                <input
-                  id="pofNumber"
-                  value={form.pofNumber}
-                  onChange={(event) => onPofChange(event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Member Name
-                <input
-                  id="name"
-                  value={form.name}
-                  onChange={(event) => updateField('name', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Username
-                <input
-                  id="username"
-                  list="encoder-usernames"
-                  value={form.username}
-                  onChange={(event) => onUsernameChange(event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-                <datalist id="encoder-usernames">
-                  {userSearchResults.map((entry) => (
-                    <option key={entry.username} value={entry.username}>
-                      {entry.memberName}
-                    </option>
-                  ))}
-                </datalist>
-                {isUserSearchLoading ? <span className="text-xs text-muted-foreground">Searching users...</span> : null}
-                {userSearchError ? <span className="text-xs text-red-600">{userSearchError}</span> : null}
-              </label>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="newMember">New Member?</label>
-                <Select
-                  value={form.newMember}
-                  onValueChange={(value) => updateField('newMember', value as '1' | '0')}
-                >
-                  <SelectTrigger id="newMember" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="1">Yes</SelectItem>
-                    <SelectItem value="0">No</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              </div>
-            </div>
-
-            <Separator className="my-10" />
-
-            <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Package & Pricing</h2>
-                <p className="text-muted-foreground text-sm">
-                  Member tier, package selection, pricing, and computed totals.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:col-span-2">
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="memberType">Member Type</label>
-                <Select
-                  value={form.memberType}
-                  onValueChange={(value) => onMemberTypeChange(value as EncoderMemberTypeOption)}
-                >
-                  <SelectTrigger id="memberType" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="DISTRIBUTOR">Distributor</SelectItem>
-                    <SelectItem value="STOCKIST">Mobile Stockist</SelectItem>
-                    <SelectItem value="CITY STOCKIST">City Stockist</SelectItem>
-                    <SelectItem value="CENTER">Center</SelectItem>
-                    <SelectItem value="NON-MEMBER">Non-member</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="packageType">Package Type</label>
-                <Select
-                  value={form.packageType}
-                  onValueChange={(value) => onPackageTypeChange(value as EncoderPackageTypeOption)}
-                >
-                  <SelectTrigger id="packageType" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {packageOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="isToBlister">To Blister?</label>
-                <Select
-                  value={form.isToBlister}
-                  onValueChange={(value) => updateField('isToBlister', value as EncoderBlisterOption)}
-                  disabled={isBundledPackage}
-                >
-                  <SelectTrigger id="isToBlister" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="0">No</SelectItem>
-                    <SelectItem value="1">Yes</SelectItem>
-                  </SelectContent>
-                </Select>
-                {isBundledPackage ? (
-                  <span className="text-xs text-muted-foreground">Package bundles already include blister counts.</span>
-                ) : null}
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Original Price
-                <input
-                  id="originalPrice"
-                  type="number"
-                  value={form.originalPrice}
-                  readOnly
-                  className="h-10 rounded-md border border-input bg-muted/50 px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Quantity
-                <input
-                  id="quantity"
-                  type="number"
-                  min="0"
-                  value={form.quantity}
-                  onChange={(event) => updateNumericField('quantity', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Blister Count
-                <input
-                  id="blisterCount"
-                  type="number"
-                  min="0"
-                  value={form.blisterCount}
-                  onChange={(event) => updateNumericField('blisterCount', event.target.value, 'blisterCount')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="discount">Discount</label>
-                <Select
-                  value={String(form.discount)}
-                  onValueChange={(value) => updateNumericField('discount', value)}
-                  disabled={isZeroDiscountPackage}
-                >
-                  <SelectTrigger id="discount" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {discountSelectOptions.map((option) => (
-                      <SelectItem key={`discount-${option.value}`} value={String(option.value)}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {isZeroDiscountPackage ? (
-                  <span className="text-xs text-muted-foreground">Old package types do not allow discounts.</span>
-                ) : null}
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Price
-                <input
-                  id="price"
-                  type="number"
-                  value={form.price}
-                  onChange={(event) => updateNumericField('price', event.target.value, 'price')}
-                  className="h-10 rounded-md border border-input bg-muted/50 px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                One-time / Voucher Discount
-                <input
-                  id="oneTimeDiscount"
-                  type="number"
-                  min="0"
-                  value={form.oneTimeDiscount}
-                  onChange={(event) => updateNumericField('oneTimeDiscount', event.target.value, 'oneTimeDiscount')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Number of Bottles
-                <input
-                  id="noOfBottles"
-                  type="number"
-                  value={form.noOfBottles}
-                  readOnly
-                  className="h-10 rounded-md border border-input bg-muted/50 px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Total Sales
-                <input
-                  id="sales"
-                  type="number"
-                  value={form.sales}
-                  onChange={(event) => updateNumericField('sales', event.target.value, 'sales')}
-                  className="h-10 rounded-md border border-input bg-muted/50 px-3"
-                />
-              </label>
-              </div>
-            </div>
-
-            <Separator className="my-10" />
-
-            <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Marketing Items</h2>
-                <p className="text-muted-foreground text-sm">
-                  Bags and marketing tools attached to this sale.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:col-span-2">
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="bagType">Bag Type</label>
-                <Select
-                  value={form.bagType}
-                  onValueChange={(value) => onBagTypeChange(value as EncoderBagTypeOption)}
-                >
-                  <SelectTrigger id="bagType" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {bagTypeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Bag Quantity
-                <input
-                  id="bagQuantity"
-                  type="number"
-                  min="0"
-                  value={form.bagQuantity}
-                  onChange={(event) => updateNumericField('bagQuantity', event.target.value)}
-                  disabled={form.bagType === 'N/A'}
-                  className="h-10 rounded-md border border-input px-3 disabled:bg-muted/50"
-                />
-              </label>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="marketingTool">Marketing Tool</label>
-                <Select
-                  value={form.marketingTool}
-                  onValueChange={(value) => onMarketingToolChange(value as EncoderMarketingToolOption)}
-                >
-                  <SelectTrigger id="marketingTool" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {marketingToolOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Marketing Quantity
-                <input
-                  id="marketingQuantity"
-                  type="number"
-                  min="0"
-                  value={form.marketingQuantity}
-                  onChange={(event) => updateNumericField('marketingQuantity', event.target.value)}
-                  disabled={form.marketingTool === 'N/A'}
-                  className="h-10 rounded-md border border-input px-3 disabled:bg-muted/50"
-                />
-              </label>
-              </div>
-            </div>
-
-            <Separator className="my-10" />
-
-            <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Payment</h2>
-                <p className="text-muted-foreground text-sm">
-                  Primary and optional secondary payment mode with references.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:col-span-2">
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="paymentMode">Mode of Payment</label>
-                <Select
-                  value={form.paymentMode}
-                  onValueChange={(value) => onPaymentModeChange(value as Exclude<EncoderPaymentModeOption, 'N/A'>)}
-                >
-                  <SelectTrigger id="paymentMode" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {primaryPaymentModes.map((mode) => (
-                      <SelectItem key={mode} value={mode}>
-                        {mode === 'AR(LEADERSUPPORT)' ? 'AR (LEADER SUPPORT)' : formatPaymentMode(mode)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="paymentType">Payment Mode Type</label>
-                <Select
-                  value={form.paymentType}
-                  onValueChange={(value) => updateField('paymentType', value)}
-                  disabled={primaryTypeIsReadOnly}
-                >
-                  <SelectTrigger id="paymentType" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {primaryPaymentTypeOptions.map((option) => (
-                      <SelectItem key={`payment-type-${option.value}`} value={String(option.value)}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Reference Number
-                <input
-                  id="referenceNo"
-                  value={form.referenceNo}
-                  onChange={(event) => updateField('referenceNo', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <div />
-
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="paymentModeTwo">Mode of Payment (2)</label>
-                <Select
-                  value={form.paymentModeTwo}
-                  onValueChange={(value) => onPaymentModeTwoChange(value as EncoderPaymentModeOption)}
-                >
-                  <SelectTrigger id="paymentModeTwo" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {secondaryPaymentModes.map((mode) => (
-                      <SelectItem key={`mode-two-${mode}`} value={mode}>
-                        {mode === 'AR(LEADERSUPPORT)' ? 'AR (LEADER SUPPORT)' : formatPaymentMode(mode)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {paymentModeTwoError ? <span className="text-xs text-destructive">{paymentModeTwoError}</span> : null}
-              </div>
-              <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
-                <label htmlFor="paymentTypeTwo">Payment Mode Type (2)</label>
-                <Select
-                  value={form.paymentTypeTwo}
-                  onValueChange={(value) => updateField('paymentTypeTwo', value)}
-                  disabled={secondaryTypeIsReadOnly}
-                >
-                  <SelectTrigger id="paymentTypeTwo" className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {secondaryPaymentTypeOptions.map((option) => (
-                      <SelectItem key={`payment-type-two-${option.value}`} value={String(option.value)}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Reference Number (2)
-                <input
-                  id="referenceNoTwo"
-                  value={form.referenceNoTwo}
-                  onChange={(event) => updateField('referenceNoTwo', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Amount (2)
-                <input
-                  id="salesTwo"
-                  type="number"
-                  min="0"
-                  value={form.salesTwo}
-                  onChange={(event) => updateNumericField('salesTwo', event.target.value, 'salesTwo')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              </div>
-            </div>
-
-            <Separator className="my-10" />
-
-            <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Release Tracking</h2>
-                <p className="text-muted-foreground text-sm">
-                  Released vs. to-follow quantities for bottle and blister stock.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:col-span-2">
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Released (Bottle)
-                <input
-                  id="released"
-                  type="number"
-                  min="0"
-                  value={form.released}
-                  onChange={(event) => updateNumericField('released', event.target.value, 'released')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Released (Blister)
-                <input
-                  id="releasedBlpk"
-                  type="number"
-                  min="0"
-                  value={form.releasedBlpk}
-                  onChange={(event) => updateNumericField('releasedBlpk', event.target.value, 'releasedBlpk')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                To Follow (Bottle)
-                <input
-                  id="toFollow"
-                  type="number"
-                  min="0"
-                  value={form.toFollow}
-                  onChange={(event) => updateNumericField('toFollow', event.target.value, 'toFollow')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                To Follow (Blister)
-                <input
-                  id="toFollowBlpk"
-                  type="number"
-                  min="0"
-                  value={form.toFollowBlpk}
-                  onChange={(event) => updateNumericField('toFollowBlpk', event.target.value, 'toFollowBlpk')}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              </div>
-            </div>
-
-            <Separator className="my-10" />
-
-            <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-              <div className="space-y-1">
-                <h2 className="font-semibold">Remarks & Handoff</h2>
-                <p className="text-muted-foreground text-sm">
-                  Notes about this entry and who received / collected the items.
-                </p>
-              </div>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:col-span-2">
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground sm:col-span-2">
-                Remarks
-                <textarea
-                  id="remarks"
-                  rows={3}
-                  value={form.remarks}
-                  onChange={(event) => updateField('remarks', event.target.value)}
-                  className="rounded-md border border-input px-3 py-2"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Received By
-                <input
-                  id="receivedBy"
-                  value={form.receivedBy}
-                  onChange={(event) => updateField('receivedBy', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-sm text-muted-foreground">
-                Collected By
-                <input
-                  id="collectedBy"
-                  value={form.collectedBy}
-                  onChange={(event) => updateField('collectedBy', event.target.value)}
-                  className="h-10 rounded-md border border-input px-3"
-                />
-              </label>
-              </div>
-            </div>
-
-            <Separator className="my-10" />
-
-            <div className="flex flex-wrap justify-end gap-2">
+      <section id="encoder">
+        <form id="salesForm" onSubmit={onSubmit} onReset={onReset}>
+          <Card className="gap-0 py-0">
+            <div className="flex flex-col gap-1 border-b px-6 py-5">
               {isEditing ? (
-                <>
+                // Same as Cancel at the bottom: a way out without scrolling the whole form.
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2.5 mb-1 w-fit"
+                  onClick={() => onEditDone?.(false)}
+                >
+                  <ArrowLeft />
+                  Back to dashboard
+                </Button>
+              ) : null}
+              <h2 className="text-base font-medium">{isEditing ? `Editing POF ${form.pofNumber}` : 'New sale'}</h2>
+              <p className="text-sm text-muted-foreground">
+                {isEditing
+                  ? 'Correct this saved sale line. Other lines on the same POF are not changed.'
+                  : 'Record a sale line: member, package, payment and what was released.'}
+              </p>
+            </div>
+
+            <div className="space-y-8 px-6 py-6">
+              {isEditing && isEditLoading ? <TextShimmer className="text-sm">Loading sale…</TextShimmer> : null}
+              <Alert open={Boolean(editLoadError)} tone="danger" title="This sale could not be loaded">
+                <span className="flex flex-wrap items-center gap-3">
+                  {editLoadError}
+                  <Button type="button" variant="outline" size="sm" onClick={() => onEditDone?.(false)}>
+                    Back to dashboard
+                  </Button>
+                </span>
+              </Alert>
+
+              <FormSection title="Sale info" description="Identification, member and event for this entry.">
+                <FilterField label="Event" htmlFor="event">
+                  <Input id="event" value={form.event} onChange={(event) => updateField('event', event.target.value)} />
+                </FilterField>
+                <FilterField label="Date" htmlFor="date">
+                  <DatePicker id="date" value={form.date} onChange={onDateChange} placeholder="Pick a date" />
+                </FilterField>
+                <FilterField label="POF number" htmlFor="pofNumber">
+                  <Input
+                    id="pofNumber"
+                    className="tabular-nums"
+                    value={form.pofNumber}
+                    onChange={(event) => onPofChange(event.target.value)}
+                  />
+                </FilterField>
+                <FilterField label="Username" htmlFor="username">
+                  <Input
+                    id="username"
+                    list="encoder-usernames"
+                    autoComplete="off"
+                    placeholder="Type 2 letters to search members"
+                    value={form.username}
+                    onChange={(event) => onUsernameChange(event.target.value)}
+                  />
+                  <datalist id="encoder-usernames">
+                    {(isMemberQuery ? userSearchResults : []).map((entry) => (
+                      <option key={entry.username} value={entry.username}>
+                        {entry.memberName}
+                      </option>
+                    ))}
+                  </datalist>
+                  {isMemberQuery && isUserSearchLoading ? <TextShimmer className="text-xs">Searching members…</TextShimmer> : null}
+                  {isMemberQuery && userSearchError ? <span className="text-xs text-destructive">{userSearchError}</span> : null}
+                </FilterField>
+                <FilterField label="Member name" htmlFor="name">
+                  <Input id="name" value={form.name} onChange={(event) => updateField('name', event.target.value)} />
+                </FilterField>
+                <FilterField label="New member" htmlFor="newMember">
+                  <Select value={form.newMember} onValueChange={(value) => updateField('newMember', value as '1' | '0')}>
+                    <SelectTrigger id="newMember" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">Yes</SelectItem>
+                      <SelectItem value="0">No</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+              </FormSection>
+
+              <Separator />
+
+              <FormSection title="Package and pricing" description="Member tier, package and price. Totals work themselves out.">
+                <FilterField label="Member type" htmlFor="memberType">
+                  <Select
+                    value={form.memberType}
+                    onValueChange={(value) => onMemberTypeChange(value as EncoderMemberTypeOption)}
+                  >
+                    <SelectTrigger id="memberType" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="DISTRIBUTOR">Distributor</SelectItem>
+                      <SelectItem value="STOCKIST">Mobile stockist</SelectItem>
+                      <SelectItem value="CITY STOCKIST">City stockist</SelectItem>
+                      <SelectItem value="CENTER">Center</SelectItem>
+                      <SelectItem value="NON-MEMBER">Non-member</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="Package type" htmlFor="packageType">
+                  <Select
+                    value={form.packageType}
+                    onValueChange={(value) => onPackageTypeChange(value as EncoderPackageTypeOption)}
+                  >
+                    <SelectTrigger id="packageType" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {packageOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="To blister" htmlFor="isToBlister">
+                  <Select
+                    value={form.isToBlister}
+                    onValueChange={(value) => updateField('isToBlister', value as EncoderBlisterOption)}
+                    disabled={isBundledPackage}
+                  >
+                    <SelectTrigger id="isToBlister" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">No</SelectItem>
+                      <SelectItem value="1">Yes</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {isBundledPackage ? (
+                    <span className="text-xs text-muted-foreground">Package bundles already include blister counts.</span>
+                  ) : null}
+                </FilterField>
+                <FilterField label="Original price (₱)" htmlFor="originalPrice">
+                  <Input
+                    id="originalPrice"
+                    type="number"
+                    value={form.originalPrice}
+                    readOnly
+                    className="bg-(--surface-muted) tabular-nums"
+                  />
+                </FilterField>
+                <FilterField label="Quantity" htmlFor="quantity">
+                  <Input
+                    id="quantity"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.quantity}
+                    onChange={(event) => updateNumericField('quantity', event.target.value)}
+                  />
+                </FilterField>
+                <FilterField label="Blister count" htmlFor="blisterCount">
+                  <Input
+                    id="blisterCount"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.blisterCount}
+                    onChange={(event) => updateNumericField('blisterCount', event.target.value, 'blisterCount')}
+                  />
+                </FilterField>
+                <FilterField label="Discount" htmlFor="discount">
+                  <Select
+                    value={String(form.discount)}
+                    onValueChange={(value) => updateNumericField('discount', value)}
+                    disabled={isZeroDiscountPackage}
+                  >
+                    <SelectTrigger id="discount" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {discountSelectOptions.map((option) => (
+                        <SelectItem key={`discount-${option.value}`} value={String(option.value)}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {isZeroDiscountPackage ? (
+                    <span className="text-xs text-muted-foreground">Old package types do not allow discounts.</span>
+                  ) : null}
+                </FilterField>
+                <FilterField label="Price (₱)" htmlFor="price">
+                  <Input
+                    id="price"
+                    type="number"
+                    className="tabular-nums"
+                    value={form.price}
+                    onChange={(event) => updateNumericField('price', event.target.value, 'price')}
+                  />
+                </FilterField>
+                <FilterField label="One-time or voucher discount (₱)" htmlFor="oneTimeDiscount">
+                  <Input
+                    id="oneTimeDiscount"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.oneTimeDiscount}
+                    onChange={(event) => updateNumericField('oneTimeDiscount', event.target.value, 'oneTimeDiscount')}
+                  />
+                </FilterField>
+                <FilterField label="Number of bottles" htmlFor="noOfBottles">
+                  <Input
+                    id="noOfBottles"
+                    type="number"
+                    value={form.noOfBottles}
+                    readOnly
+                    className="bg-(--surface-muted) tabular-nums"
+                  />
+                </FilterField>
+                <FilterField label="Total sales (₱)" htmlFor="sales">
+                  <Input
+                    id="sales"
+                    type="number"
+                    className="tabular-nums"
+                    value={form.sales}
+                    onChange={(event) => updateNumericField('sales', event.target.value, 'sales')}
+                  />
+                </FilterField>
+              </FormSection>
+
+              <Separator />
+
+              <FormSection title="Marketing items" description="Bags and marketing tools given with this sale.">
+                <FilterField label="Bag type" htmlFor="bagType">
+                  <Select value={form.bagType} onValueChange={(value) => onBagTypeChange(value as EncoderBagTypeOption)}>
+                    <SelectTrigger id="bagType" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {bagTypeOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="Bag quantity" htmlFor="bagQuantity">
+                  <Input
+                    id="bagQuantity"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.bagQuantity}
+                    onChange={(event) => updateNumericField('bagQuantity', event.target.value)}
+                    disabled={form.bagType === 'N/A'}
+                  />
+                </FilterField>
+                <FilterField label="Marketing tool" htmlFor="marketingTool">
+                  <Select
+                    value={form.marketingTool}
+                    onValueChange={(value) => onMarketingToolChange(value as EncoderMarketingToolOption)}
+                  >
+                    <SelectTrigger id="marketingTool" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {marketingToolOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="Marketing quantity" htmlFor="marketingQuantity">
+                  <Input
+                    id="marketingQuantity"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.marketingQuantity}
+                    onChange={(event) => updateNumericField('marketingQuantity', event.target.value)}
+                    disabled={form.marketingTool === 'N/A'}
+                  />
+                </FilterField>
+              </FormSection>
+
+              <Separator />
+
+              <FormSection title="Payment" description="Main payment, plus an optional second one for split payments.">
+                <FilterField label="Mode of payment" htmlFor="paymentMode">
+                  <Select
+                    value={form.paymentMode}
+                    onValueChange={(value) => onPaymentModeChange(value as Exclude<EncoderPaymentModeOption, 'N/A'>)}
+                  >
+                    <SelectTrigger id="paymentMode" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {primaryPaymentModes.map((mode) => (
+                        <SelectItem key={mode} value={mode}>
+                          {mode === 'AR(LEADERSUPPORT)' ? 'AR (LEADER SUPPORT)' : formatPaymentMode(mode)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="Payment type" htmlFor="paymentType">
+                  <Select
+                    value={form.paymentType}
+                    onValueChange={(value) => updateField('paymentType', value)}
+                    disabled={primaryTypeIsReadOnly}
+                  >
+                    <SelectTrigger id="paymentType" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {primaryPaymentTypeOptions.map((option) => (
+                        <SelectItem key={`payment-type-${option.value}`} value={String(option.value)}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="Reference number" htmlFor="referenceNo" className="sm:col-span-2">
+                  <Input
+                    id="referenceNo"
+                    value={form.referenceNo}
+                    onChange={(event) => updateField('referenceNo', event.target.value)}
+                  />
+                </FilterField>
+                <FilterField label="Second mode of payment" htmlFor="paymentModeTwo">
+                  <Select
+                    value={form.paymentModeTwo}
+                    onValueChange={(value) => onPaymentModeTwoChange(value as EncoderPaymentModeOption)}
+                  >
+                    <SelectTrigger id="paymentModeTwo" className="w-full" aria-invalid={paymentModeTwoError ? true : undefined}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {secondaryPaymentModes.map((mode) => (
+                        <SelectItem key={`mode-two-${mode}`} value={mode}>
+                          {mode === 'AR(LEADERSUPPORT)' ? 'AR (LEADER SUPPORT)' : formatPaymentMode(mode)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {paymentModeTwoError ? <span className="text-xs text-destructive">{paymentModeTwoError}</span> : null}
+                </FilterField>
+                <FilterField label="Second payment type" htmlFor="paymentTypeTwo">
+                  <Select
+                    value={form.paymentTypeTwo}
+                    onValueChange={(value) => updateField('paymentTypeTwo', value)}
+                    disabled={secondaryTypeIsReadOnly}
+                  >
+                    <SelectTrigger id="paymentTypeTwo" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {secondaryPaymentTypeOptions.map((option) => (
+                        <SelectItem key={`payment-type-two-${option.value}`} value={String(option.value)}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FilterField>
+                <FilterField label="Second reference number" htmlFor="referenceNoTwo">
+                  <Input
+                    id="referenceNoTwo"
+                    value={form.referenceNoTwo}
+                    onChange={(event) => updateField('referenceNoTwo', event.target.value)}
+                  />
+                </FilterField>
+                <FilterField label="Second amount (₱)" htmlFor="salesTwo">
+                  <Input
+                    id="salesTwo"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.salesTwo}
+                    onChange={(event) => updateNumericField('salesTwo', event.target.value, 'salesTwo')}
+                    disabled={!hasSecondaryPayment(form.paymentModeTwo)}
+                  />
+                </FilterField>
+              </FormSection>
+
+              <Separator />
+
+              <FormSection title="Release tracking" description="Bottles and blisters handed over now, and what is still to follow.">
+                <FilterField label="Released bottles" htmlFor="released">
+                  <Input
+                    id="released"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.released}
+                    onChange={(event) => updateNumericField('released', event.target.value, 'released')}
+                  />
+                </FilterField>
+                <FilterField label="Released blisters" htmlFor="releasedBlpk">
+                  <Input
+                    id="releasedBlpk"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.releasedBlpk}
+                    onChange={(event) => updateNumericField('releasedBlpk', event.target.value, 'releasedBlpk')}
+                  />
+                </FilterField>
+                <FilterField label="Bottles to follow" htmlFor="toFollow">
+                  <Input
+                    id="toFollow"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.toFollow}
+                    onChange={(event) => updateNumericField('toFollow', event.target.value, 'toFollow')}
+                  />
+                </FilterField>
+                <FilterField label="Blisters to follow" htmlFor="toFollowBlpk">
+                  <Input
+                    id="toFollowBlpk"
+                    type="number"
+                    min="0"
+                    className="tabular-nums"
+                    value={form.toFollowBlpk}
+                    onChange={(event) => updateNumericField('toFollowBlpk', event.target.value, 'toFollowBlpk')}
+                  />
+                </FilterField>
+              </FormSection>
+
+              <Separator />
+
+              <FormSection title="Remarks and handoff" description="Notes on this entry, and who received and collected it.">
+                <FilterField label="Remarks" htmlFor="remarks" className="sm:col-span-2">
+                  <Textarea
+                    id="remarks"
+                    rows={3}
+                    value={form.remarks}
+                    onChange={(event) => updateField('remarks', event.target.value)}
+                  />
+                </FilterField>
+                <FilterField label="Received by" htmlFor="receivedBy">
+                  <Input
+                    id="receivedBy"
+                    value={form.receivedBy}
+                    onChange={(event) => updateField('receivedBy', event.target.value)}
+                  />
+                </FilterField>
+                <FilterField label="Collected by" htmlFor="collectedBy">
+                  <Input
+                    id="collectedBy"
+                    value={form.collectedBy}
+                    onChange={(event) => updateField('collectedBy', event.target.value)}
+                  />
+                </FilterField>
+              </FormSection>
+
+              <Alert open={Boolean(submitError)} tone="danger" title="The sale was not saved">
+                {submitError}
+              </Alert>
+            </div>
+
+            {/* Running total stays in view while the form scrolls, next to the action it feeds. */}
+            <div className="sticky bottom-0 z-10 flex flex-wrap items-end justify-between gap-4 rounded-b-(--radius-panel) border-t bg-card px-6 py-4">
+              <div className="flex flex-col gap-1">
+                <span className="text-[13px] text-muted-foreground">Total sales</span>
+                <AnimatedCounter value={form.sales} prefix="₱" decimals={2} locale="en-PH" />
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {isSplitPayment
+                    ? `${formatPaymentMode(form.paymentMode)} ${peso(form.sales - form.salesTwo)} · ${formatPaymentMode(form.paymentModeTwo)} ${peso(form.salesTwo)}`
+                    : `${form.quantity} × ${peso(form.price)}${form.oneTimeDiscount > 0 ? ` less ${peso(form.oneTimeDiscount)} voucher` : ''}`}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {isEditing ? (
                   <Button type="button" variant="outline" onClick={() => onEditDone?.(false)}>
                     Cancel
                   </Button>
-                  <Button type="submit" disabled={isEditLoading || editLoadError !== null}>
-                    Save changes
-                  </Button>
-                </>
-              ) : (
-                <>
+                ) : (
                   <Button type="reset" variant="outline">
-                    Clear Form
+                    Clear form
                   </Button>
-                  <Button type="submit">Save Entry</Button>
-                </>
-              )}
+                )}
+                <Button
+                  type="submit"
+                  disabled={saveState === 'saving' || (isEditing && (isEditLoading || editLoadError !== null))}
+                >
+                  {saveState === 'saved' ? <Check /> : null}
+                  <TextMorph>{saveLabels[saveState]}</TextMorph>
+                </Button>
+              </div>
             </div>
-          </form>
-          </CardContent>
-        </Card>
+          </Card>
+        </form>
       </section>
 
       {/* Dev test payload example:
@@ -1397,5 +1313,18 @@ export function EncoderTab({ editId = null, onEditDone }: EncoderTabProps = {}) 
         }}
       />
     </>
+  );
+}
+
+// Heading on the left, fields in two columns on the right; stacks on phones.
+function FormSection({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-3 md:gap-10">
+      <div className="space-y-1">
+        <h3 className="text-sm font-medium">{title}</h3>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </div>
+      <div className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 md:col-span-2">{children}</div>
+    </div>
   );
 }

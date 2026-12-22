@@ -1,10 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { TopHeader } from "@/components/layout/TopHeader";
-import { Badge } from "@/components/ui/badge";
+import { PackagePlus, Save } from "lucide-react";
+
+import { Alert } from "@/components/arc/alert/alert";
+import { Badge } from "@/components/arc/badge/badge";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { SearchField } from "@/components/arc/search-field/search-field";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { Switch } from "@/components/arc/switch/switch";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { DataPanel } from "@/components/layout/DataPanel";
+import { FilterField } from "@/components/layout/FilterBar";
+import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +23,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -38,6 +46,7 @@ import {
   type SkuDiscountMemberType,
   type SkuProduct,
 } from "@/lib/dailySalesPackages";
+import { notifySuccess } from "@/lib/notify";
 import { useSkuCatalog } from "@/lib/useSkuPricing";
 
 type DiscountColumn = (typeof skuDiscountColumns)[SkuDiscountMemberType];
@@ -54,7 +63,13 @@ type Draft = Record<string, DraftRow>;
 const memberColumns = Object.entries(skuDiscountColumns) as Array<[SkuDiscountMemberType, DiscountColumn]>;
 
 const peso = (value: number) =>
-  `₱${value.toLocaleString("en-PH", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  `₱${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// "CITY STOCKIST" -> "City stockist"
+const memberLabel = (member: string) => member.charAt(0) + member.slice(1).toLowerCase();
+
+// Cells line up with the DataPanel title padding.
+const flush = "[&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5";
 
 function toDraftRow(product: SkuProduct): DraftRow {
   return {
@@ -94,14 +109,16 @@ export default function SkuManagementPage() {
   const [edits, setEdits] = useState<Draft | null>(null);
   const draft = edits ?? (loaded ? toDraft(catalog) : null);
   const [isSaving, setIsSaving] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [newProduct, setNewProduct] = useState<NewProduct>(emptyNewProduct);
   const [addError, setAddError] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
 
   const updateRow = (type: string, patch: Partial<DraftRow>) => {
-    setNotice(null);
+    setSaveError(null);
     setEdits((prev) => {
       const base = prev ?? toDraft(catalog);
       return { ...base, [type]: { ...base[type], ...patch } };
@@ -114,7 +131,7 @@ export default function SkuManagementPage() {
   const onSave = async () => {
     if (!draft) return;
     setIsSaving(true);
-    setNotice(null);
+    setSaveError(null);
 
     try {
       // is_builtin is recomputed server-side.
@@ -128,15 +145,12 @@ export default function SkuManagementPage() {
       if (response.ok && json.success) {
         setEdits(null);
         await reload();
-        setNotice({
-          ok: true,
-          text: "Saved. New encoder entries will use these products; past sales keep their original price.",
-        });
+        notifySuccess(Save, "Changes saved");
       } else {
-        setNotice({ ok: false, text: json.message ?? "Failed to save." });
+        setSaveError(json.message ?? "Failed to save.");
       }
     } catch {
-      setNotice({ ok: false, text: "Failed to save." });
+      setSaveError("Failed to save.");
     } finally {
       setIsSaving(false);
     }
@@ -165,7 +179,7 @@ export default function SkuManagementPage() {
       const added = nextCatalog.byType[toSkuId(newProduct.package_type)];
       // Keep unsaved edits on other rows.
       if (added) setEdits((prev) => (prev ? { ...prev, [added.type]: toDraftRow(added) } : prev));
-      setNotice({ ok: true, text: `Added ${added?.label ?? "product"}.` });
+      notifySuccess(PackagePlus, `Added ${added?.label ?? "product"}`);
       setAddOpen(false);
       setNewProduct(emptyNewProduct());
     } catch {
@@ -176,146 +190,194 @@ export default function SkuManagementPage() {
   };
 
   const rows = draft ? Object.values(draft).sort((a, b) => a.sort_order - b.sort_order) : [];
-  const activeRows = rows.filter((row) => row.is_active);
-  const archivedRows = rows.filter((row) => !row.is_active);
-
-  const renderTable = (list: DraftRow[], archived: boolean) => (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>SKU</TableHead>
-          <TableHead>Name</TableHead>
-          <TableHead>Bottles</TableHead>
-          <TableHead>Blisters</TableHead>
-          <TableHead>Price</TableHead>
-          {memberColumns.map(([member]) => (
-            <TableHead key={member}>{member} discount</TableHead>
-          ))}
-          <TableHead />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {list.map((row) => {
-          const type = row.package_type;
-          const price = Number(row.original_price) || 0;
-          return (
-            <TableRow key={type} className={archived ? "opacity-60" : undefined}>
-              <TableCell className="font-mono text-xs">
-                {type}
-                <span className="mt-1 block">
-                  <Badge variant="outline">{row.category}</Badge>
-                </span>
-              </TableCell>
-              <TableCell>
-                <Input
-                  className="w-48"
-                  aria-label={`${type} name`}
-                  value={row.label}
-                  onChange={(event) => updateRow(type, { label: event.target.value })}
-                />
-              </TableCell>
-              {(["bottle_count", "bundled_blister_count"] as const).map((field) => (
-                <TableCell key={field}>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="1"
-                    className="w-20"
-                    aria-label={`${row.label} ${field === "bottle_count" ? "bottles" : "blisters"}`}
-                    value={row[field]}
-                    onChange={(event) => setTextField(type, field, event.target.value)}
-                  />
-                </TableCell>
-              ))}
-              <TableCell>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="w-28"
-                  aria-label={`${row.label} price`}
-                  value={row.original_price}
-                  onChange={(event) => updateRow(type, { original_price: event.target.value })}
-                />
-              </TableCell>
-              {memberColumns.map(([member, column]) => {
-                const discount = Number(row[column]) || 0;
-                return (
-                  <TableCell key={column}>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      className="w-24"
-                      aria-label={`${row.label} ${member} discount`}
-                      value={row[column]}
-                      onChange={(event) => setTextField(type, column, event.target.value)}
-                    />
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      Net {peso(Math.max(price - discount, 0))}
-                    </span>
-                  </TableCell>
-                );
-              })}
-              <TableCell>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => updateRow(type, { is_active: archived })}
-                >
-                  {archived ? "Restore" : "Archive"}
-                </Button>
-              </TableCell>
-            </TableRow>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
+  const archivedCount = rows.filter((row) => !row.is_active).length;
+  const term = search.trim().toLowerCase();
+  const shownRows = rows
+    .filter((row) => showArchived || row.is_active)
+    .filter((row) => !term || `${row.package_type} ${row.label} ${row.category}`.toLowerCase().includes(term));
+  const changedCount =
+    edits && loaded
+      ? Object.values(edits).filter((row) => {
+          const original = catalog.byType[row.package_type];
+          return !original || JSON.stringify(toDraftRow(original)) !== JSON.stringify(row);
+        }).length
+      : 0;
 
   const setNewField = (field: keyof NewProduct, value: string) =>
     setNewProduct((prev) => ({ ...prev, [field]: value }));
 
   return (
-    <section className="space-y-4">
-      <TopHeader
-        title="SKU Management"
-        subtitle="Products, prices and per-member discounts used by the POF encoder. Archived products are hidden from the encoder; past sales keep working. Use the encoder's One-time / Voucher Discount for online vouchers."
+    <PageShell
+      title="SKU management"
+      subtitle="Products, prices and member discounts used by the POF encoder. Archived products leave the encoder; past sales keep their price."
+      actions={
+        <>
+          <Button variant="outline" onClick={() => setAddOpen(true)} disabled={!loaded}>
+            Add product
+          </Button>
+          <Button onClick={onSave} disabled={!draft || !edits || isSaving}>
+            <TextMorph>{isSaving ? "Saving…" : "Save changes"}</TextMorph>
+          </Button>
+        </>
+      }
+    >
+      {saveError ? (
+        <Alert tone="danger" title="Changes not saved" onDismiss={() => setSaveError(null)}>
+          {saveError}
+        </Alert>
+      ) : null}
+
+      <DataPanel
+        title="Products"
+        description={
+          draft
+            ? `${rows.length - archivedCount} active, ${archivedCount} archived. Net price is price minus the member discount.`
+            : undefined
+        }
         actions={
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setAddOpen(true)} disabled={!loaded}>
-              Add product
-            </Button>
-            <Button onClick={onSave} disabled={!draft || !edits || isSaving}>
-              {isSaving ? "Saving..." : "Save changes"}
-            </Button>
+          <span className="text-sm text-muted-foreground" aria-live="polite">
+            <TextMorph>
+              {changedCount > 0
+                ? `${changedCount} unsaved ${changedCount === 1 ? "change" : "changes"}`
+                : edits
+                  ? "Unsaved changes"
+                  : "All changes saved"}
+            </TextMorph>
+          </span>
+        }
+        toolbar={
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="w-full max-w-80">
+              <SearchField
+                label="Search"
+                placeholder="SKU, name or type"
+                value={search}
+                onValueChange={setSearch}
+              />
+            </div>
+            <Switch
+              label={`Show archived (${archivedCount})`}
+              checked={showArchived}
+              onCheckedChange={setShowArchived}
+              className="mb-2"
+            />
           </div>
         }
-      />
-
-      {notice ? (
-        <p className={notice.ok ? "text-sm text-emerald-600" : "text-sm text-destructive"}>{notice.text}</p>
-      ) : null}
-      {edits ? <p className="text-sm text-amber-600">You have unsaved changes.</p> : null}
-
-      <Card>
-        <CardContent className="overflow-x-auto">
-          {!draft ? (
-            <p className="py-6 text-sm text-muted-foreground">Loading products...</p>
-          ) : (
-            renderTable(activeRows, false)
-          )}
-        </CardContent>
-      </Card>
-
-      {archivedRows.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Archived ({archivedRows.length})</CardTitle>
-          </CardHeader>
-          <CardContent className="overflow-x-auto">{renderTable(archivedRows, true)}</CardContent>
-        </Card>
-      ) : null}
+      >
+        {!draft ? (
+          <Skeleton className="p-5" label="Loading products" lines={8} />
+        ) : shownRows.length === 0 ? (
+          <EmptyState
+            className="py-10"
+            title={term ? "No products match" : "No products yet"}
+            description={term ? `Nothing matches "${search.trim()}". Try a SKU ID or clear the search.` : "Add the first product to use it in the encoder."}
+            action={
+              term ? (
+                <Button variant="outline" onClick={() => setSearch("")}>
+                  Clear search
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => setAddOpen(true)}>
+                  Add product
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <Table className={flush}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>SKU</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead className="text-right">Bottles</TableHead>
+                <TableHead className="text-right">Blisters</TableHead>
+                <TableHead className="text-right">Price (₱)</TableHead>
+                {memberColumns.map(([member]) => (
+                  <TableHead key={member} className="text-right">
+                    {memberLabel(member)} discount
+                  </TableHead>
+                ))}
+                <TableHead>Active</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shownRows.map((row) => {
+                const type = row.package_type;
+                const price = Number(row.original_price) || 0;
+                return (
+                  <TableRow key={type} className={row.is_active ? undefined : "opacity-60"}>
+                    <TableCell className="align-top">
+                      <span className="block font-mono text-xs">{type}</span>
+                      <Badge size="sm" outline className="mt-1">
+                        {row.category}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <Input
+                        className="w-48"
+                        aria-label={`${type} name`}
+                        value={row.label}
+                        onChange={(event) => updateRow(type, { label: event.target.value })}
+                      />
+                    </TableCell>
+                    {(["bottle_count", "bundled_blister_count"] as const).map((field) => (
+                      <TableCell key={field} className="align-top">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          className="ml-auto w-20 text-right tabular-nums"
+                          aria-label={`${row.label} ${field === "bottle_count" ? "bottles" : "blisters"}`}
+                          value={row[field]}
+                          onChange={(event) => setTextField(type, field, event.target.value)}
+                        />
+                      </TableCell>
+                    ))}
+                    <TableCell className="align-top">
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="ml-auto w-28 text-right tabular-nums"
+                        aria-label={`${row.label} price`}
+                        value={row.original_price}
+                        onChange={(event) => updateRow(type, { original_price: event.target.value })}
+                      />
+                    </TableCell>
+                    {memberColumns.map(([member, column]) => {
+                      const discount = Number(row[column]) || 0;
+                      return (
+                        <TableCell key={column} className="align-top text-right">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            className="ml-auto w-24 text-right tabular-nums"
+                            aria-label={`${row.label} ${memberLabel(member)} discount`}
+                            value={row[column]}
+                            onChange={(event) => setTextField(type, column, event.target.value)}
+                          />
+                          <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
+                            Net {peso(Math.max(price - discount, 0))}
+                          </span>
+                        </TableCell>
+                      );
+                    })}
+                    <TableCell className="align-top">
+                      <Switch
+                        aria-label={`${row.label} active in the encoder`}
+                        checked={row.is_active}
+                        onCheckedChange={(checked) => updateRow(type, { is_active: checked })}
+                        className="mt-2"
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </DataPanel>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="sm:max-w-lg">
@@ -328,30 +390,27 @@ export default function SkuManagementPage() {
           </DialogHeader>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="new-sku">SKU ID</Label>
+            <FilterField label="SKU ID" htmlFor="new-sku" className="min-w-0">
               <Input
                 id="new-sku"
-                placeholder="e.g. TRIAL_BOTTLE"
+                placeholder="TRIAL_BOTTLE"
                 value={newProduct.package_type}
                 onChange={(event) => setNewField("package_type", event.target.value)}
               />
               {newProduct.package_type ? (
                 <span className="text-xs text-muted-foreground">Saved as {toSkuId(newProduct.package_type)}</span>
               ) : null}
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="new-label">Name</Label>
+            </FilterField>
+            <FilterField label="Name" htmlFor="new-label" className="min-w-0">
               <Input
                 id="new-label"
                 value={newProduct.label}
                 onChange={(event) => setNewField("label", event.target.value)}
               />
-            </div>
-            <div className="space-y-1">
-              <Label>Type</Label>
+            </FilterField>
+            <FilterField label="Type" htmlFor="new-category" className="min-w-0">
               <Select value={newProduct.category} onValueChange={(value) => setNewField("category", value)}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger id="new-category" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -362,9 +421,8 @@ export default function SkuManagementPage() {
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="new-price">Price</Label>
+            </FilterField>
+            <FilterField label="Price (₱)" htmlFor="new-price" className="min-w-0">
               <Input
                 id="new-price"
                 type="number"
@@ -373,9 +431,8 @@ export default function SkuManagementPage() {
                 value={newProduct.original_price}
                 onChange={(event) => setNewField("original_price", event.target.value)}
               />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="new-bottles">Bottles per unit</Label>
+            </FilterField>
+            <FilterField label="Bottles per unit" htmlFor="new-bottles" className="min-w-0">
               <Input
                 id="new-bottles"
                 type="number"
@@ -384,9 +441,8 @@ export default function SkuManagementPage() {
                 value={newProduct.bottle_count}
                 onChange={(event) => setNewField("bottle_count", event.target.value)}
               />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="new-blisters">Blisters per unit</Label>
+            </FilterField>
+            <FilterField label="Blisters per unit" htmlFor="new-blisters" className="min-w-0">
               <Input
                 id="new-blisters"
                 type="number"
@@ -395,10 +451,9 @@ export default function SkuManagementPage() {
                 value={newProduct.bundled_blister_count}
                 onChange={(event) => setNewField("bundled_blister_count", event.target.value)}
               />
-            </div>
+            </FilterField>
             {memberColumns.map(([member, column]) => (
-              <div key={column} className="space-y-1">
-                <Label htmlFor={`new-${column}`}>{member} discount</Label>
+              <FilterField key={column} label={`${memberLabel(member)} discount (₱)`} htmlFor={`new-${column}`} className="min-w-0">
                 <Input
                   id={`new-${column}`}
                   type="number"
@@ -407,22 +462,26 @@ export default function SkuManagementPage() {
                   value={newProduct[column]}
                   onChange={(event) => setNewField(column, event.target.value)}
                 />
-              </div>
+              </FilterField>
             ))}
           </div>
 
-          {addError ? <p className="text-sm text-destructive">{addError}</p> : null}
+          {addError ? (
+            <Alert tone="danger" title="Product not added">
+              {addError}
+            </Alert>
+          ) : null}
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setAddOpen(false)}>
               Cancel
             </Button>
             <Button onClick={onAdd} disabled={isAdding}>
-              {isAdding ? "Adding..." : "Add product"}
+              <TextMorph>{isAdding ? "Adding…" : "Add product"}</TextMorph>
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </section>
+    </PageShell>
   );
 }

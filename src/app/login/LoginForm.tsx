@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { Alert } from "@/components/arc/alert/alert";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth/AuthContext";
 
 const removedRedirects = ["/members", "/api/members"];
@@ -49,20 +50,24 @@ export function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor="email">Email</Label>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="email" className="text-[13px] text-muted-foreground">
+          Email
+        </label>
         <Input
           id="email"
           type="email"
-          autoComplete="email"
+          autoComplete="username"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="password">Password</Label>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="password" className="text-[13px] text-muted-foreground">
+          Password
+        </label>
         <Input
           id="password"
           type="password"
@@ -73,12 +78,12 @@ export function LoginForm() {
         />
       </div>
 
-      {error ? (
-        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
-      ) : null}
+      <Alert open={Boolean(error)} tone="danger" title="Couldn't sign in">
+        {error ?? ""}
+      </Alert>
 
       <Button type="submit" disabled={isSubmitting} className="w-full">
-        {isSubmitting ? "Signing in…" : "Sign in"}
+        <TextMorph>{isSubmitting ? "Signing in…" : "Sign in"}</TextMorph>
       </Button>
     </form>
   );

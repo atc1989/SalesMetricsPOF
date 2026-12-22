@@ -1,22 +1,37 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useParams, usePathname } from "next/navigation";
+import { useRouter, useParams } from "next/navigation";
 import {
+  Ban,
+  Check,
+  CircleCheck,
+  CircleX,
   Download,
   Edit2,
   FileDown,
-  Loader2,
+  FilePlus,
+  FileText,
+  Paperclip,
   Printer,
+  Send,
   Trash2,
 } from "lucide-react";
 
 import { BudgetActionModal } from "./BudgetActionModal";
+import {
+  BudgetStatusBadge,
+  PriorityBadge,
+  formatPaymentMethod,
+  formatPeso,
+  formatPriority,
+  formatRequestDate,
+} from "./budgetStatus";
 import { useAuth } from "@/lib/auth/AuthContext";
 import { getUserDisplayName } from "@/lib/auth/userDisplayName";
 import { ConfirmDeleteDialog } from "@/components/ui/ConfirmDeleteDialog";
 import { deleteBudget, getBudgetById, updateBudgetStatus } from "@/services/budget.service";
-import type { BudgetDetails } from "@/types/billing";
+import type { BudgetDetails, BudgetStatus } from "@/types/billing";
 import { buildReceiptHtml as buildPrintReceiptHtml } from "@/print/receiptTemplate";
 import { printReceipt } from "@/print/printReceipt";
 import {
@@ -26,8 +41,14 @@ import {
 } from "@/pdf/pdfTemplates";
 import { downloadBudgetAttachment } from "@/services/budgetAttachments.service";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Alert } from "@/components/arc/alert/alert";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { InViewTitle } from "@/components/arc/in-view-title/in-view-title";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { Timeline, type TimelineEvent } from "@/components/arc/timeline/timeline";
+import { DataPanel } from "@/components/layout/DataPanel";
+import { PageShell } from "@/components/layout/PageShell";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -37,16 +58,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -56,114 +68,58 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { roundMoney } from "@/lib/coerce";
-import { type BadgeVariant, DetailRow } from "@/components/billingShared";
-
-const getStatusVariant = (status?: string): BadgeVariant => {
-  switch (status) {
-    case "draft":
-      return "neutral";
-    case "awaiting_approval":
-      return "warning";
-    case "rejected":
-      return "destructive";
-    case "approved":
-      return "secondary";
-    case "paid":
-      return "success";
-    case "void":
-      return "outline";
-    default:
-      return "neutral";
-  }
-};
-
-const getPriorityVariant = (priority?: string): BadgeVariant => {
-  switch (priority) {
-    case "urgent":
-      return "destructive";
-    case "high":
-      return "warning";
-    case "standard":
-      return "secondary";
-    case "low":
-      return "neutral";
-    default:
-      return "neutral";
-  }
-};
-
-const formatStatus = (status?: string) => {
-  switch (status) {
-    case "draft":
-      return "Draft";
-    case "awaiting_approval":
-      return "Awaiting Approval";
-    case "rejected":
-      return "Rejected";
-    case "approved":
-      return "Approved";
-    case "paid":
-      return "Paid";
-    case "void":
-      return "Void";
-    default:
-      return status || "—";
-  }
-};
-
-const formatPriority = (priority?: string) => {
-  switch (priority) {
-    case "urgent":
-      return "Urgent";
-    case "high":
-      return "High";
-    case "standard":
-      return "Standard";
-    case "low":
-      return "Low";
-    default:
-      return priority || "—";
-  }
-};
-
-const formatPaymentMethod = (method?: string) => {
-  switch (method) {
-    case "bank_transfer":
-      return "Bank Transfer";
-    case "check":
-      return "Check";
-    case "cash":
-      return "Cash";
-    case "other":
-      return "Other";
-    default:
-      return method || "—";
-  }
-};
-
-const formatPeso = (value: unknown) =>
-  `₱${Number(value ?? 0).toLocaleString("en-PH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+import { DetailRow } from "@/components/billingShared";
 
 const maskAccountNumber = (accountNumber?: string | null) => {
-  if (!accountNumber) return "—";
+  if (!accountNumber) return "Not set";
   if (accountNumber.length <= 4) return accountNumber;
   return "****" + accountNumber.slice(-4);
 };
+
+const formatStamp = (value?: string | null) =>
+  value
+    ? new Date(value).toLocaleString("en-PH", {
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: "Asia/Manila",
+      })
+    : "";
+
+function BudgetBreadcrumb({ current }: { current: string }) {
+  return (
+    <Breadcrumb>
+      <BreadcrumbList>
+        <BreadcrumbItem>
+          <BreadcrumbLink asChild>
+            <Link href="/budget">Budget</Link>
+          </BreadcrumbLink>
+        </BreadcrumbItem>
+        <BreadcrumbSeparator />
+        <BreadcrumbItem>
+          <BreadcrumbPage>{current}</BreadcrumbPage>
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
+type PendingAction = BudgetStatus | null;
 
 export function ViewBudgetPage() {
   const params = useParams();
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id as string | undefined);
   const router = useRouter();
-  const pathname = usePathname();
   const { user } = useAuth();
-  const [BudgetDetails, setBudgetDetails] = useState<BudgetDetails | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [now] = useState(() => Date.now());
+  const [details, setDetails] = useState<BudgetDetails | null>(null);
+  // Loading until the record for the current id has come back.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
+  const isLoading = Boolean(id) && loadedId !== id;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [pending, setPending] = useState<PendingAction>(null);
   const [isVoidModalOpen, setIsVoidModalOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -174,33 +130,34 @@ export function ViewBudgetPage() {
   });
 
   useEffect(() => {
+    if (!id) return;
     let isMounted = true;
-    if (!id) {
-      setIsLoading(false);
-      setErrorMessage("Budget request not found.");
-      return;
-    }
-
-    setIsLoading(true);
     getBudgetById(id)
       .then((result) => {
         if (!isMounted) return;
         if (result.error || !result.data) {
-          setErrorMessage(result.error || "Budget request not found.");
-          setBudgetDetails(null);
+          setErrorMessage(result.error || "Payment request not found.");
+          setDetails(null);
         } else {
-          setBudgetDetails(result.data);
+          setDetails(result.data);
           setErrorMessage(null);
+        }
+        // An attachment upload that failed on create is reported here, once.
+        const key = `Budget-${id}-attachmentError`;
+        const stored = sessionStorage.getItem(key);
+        if (stored) {
+          setActionError(stored);
+          sessionStorage.removeItem(key);
         }
       })
       .catch((error) => {
         if (!isMounted) return;
-        setErrorMessage(error.message || "Failed to load budget request.");
-        setBudgetDetails(null);
+        setErrorMessage(error.message || "Failed to load payment request.");
+        setDetails(null);
       })
       .finally(() => {
         if (!isMounted) return;
-        setIsLoading(false);
+        setLoadedId(id);
       });
 
     return () => {
@@ -208,37 +165,21 @@ export function ViewBudgetPage() {
     };
   }, [id]);
 
-  useEffect(() => {
-    if (!id) return;
-    const key = `Budget-${id}-attachmentError`;
-    const stored = typeof window !== "undefined" ? sessionStorage.getItem(key) : null;
-    if (stored) {
-      setActionError(stored);
-      sessionStorage.removeItem(key);
-    }
-  }, [id]);
-  void pathname;
+  const budget = details?.budget;
+  const vendor = details?.vendor;
+  const breakdowns = details?.breakdowns ?? [];
+  const attachments = details?.attachments ?? [];
 
-  const budget = BudgetDetails?.budget;
-  const vendor = BudgetDetails?.vendor;
-  const breakdowns = BudgetDetails?.breakdowns ?? [];
-  const attachments = BudgetDetails?.attachments ?? [];
-
-  const totalAmount = roundMoney(
-    breakdowns.reduce((sum, b) => sum + roundMoney(b.amount), 0),
-  );
+  const lineTotal = roundMoney(breakdowns.reduce((sum, b) => sum + roundMoney(b.amount), 0));
   const resolvedTotalAmount =
-    roundMoney(budget?.total_amount) > 0 ? roundMoney(budget?.total_amount) : totalAmount;
-  const currentUserDisplayName = getUserDisplayName(user);
+    roundMoney(budget?.total_amount) > 0 ? roundMoney(budget?.total_amount) : lineTotal;
   const requestedByDisplay =
-    budget?.created_by === user?.id ? currentUserDisplayName : budget?.created_by || "—";
+    budget?.created_by === user?.id ? getUserDisplayName(user) : "Another user";
 
   useEffect(() => {
-    if (budget?.reference_no) {
-      document.title = `${budget.reference_no} | GuildLedger`;
-      return;
-    }
-    document.title = "Budget Details | GuildLedger";
+    document.title = budget?.reference_no
+      ? `${budget.reference_no} | GuildLedger`
+      : "Payment request | GuildLedger";
   }, [budget?.reference_no]);
 
   const buildPdfTemplateData = (): PdfTemplateData | null => {
@@ -290,9 +231,8 @@ export function ViewBudgetPage() {
     const templateData = buildPdfTemplateData();
     if (!templateData) return;
     const { exportHtmlToPdf } = await import("@/pdf/exportPdf");
-    const a4Html = buildA4Html(templateData);
     await exportHtmlToPdf({
-      html: a4Html,
+      html: buildA4Html(templateData),
       filename: `PRF-${templateData.reference_no}-A4.pdf`,
       preset: "A4",
     });
@@ -302,47 +242,36 @@ export function ViewBudgetPage() {
     const templateData = buildPdfTemplateData();
     if (!templateData) return;
     const { exportHtmlToPdf } = await import("@/pdf/exportPdf");
-    const receiptHtml = buildReceiptPdfHtml(templateData, { paper: "80mm" });
     await exportHtmlToPdf({
-      html: receiptHtml,
+      html: buildReceiptPdfHtml(templateData, { paper: "80mm" }),
       filename: `PRF-${templateData.reference_no}-RECEIPT-80mm.pdf`,
       preset: "RECEIPT_80",
     });
   };
 
-  const handleApprove = () => setApproveRejectModal({ isOpen: true, action: "approve" });
-  const handleReject = () => setApproveRejectModal({ isOpen: true, action: "reject" });
-  const handleVoid = () => setIsVoidModalOpen(true);
-  const handleEdit = () => budget && router.push(`/budget/${budget.id}/edit`);
+  /** Moves the bill to `next` and merges the returned record, history stamps included. */
+  const changeStatus = async (next: BudgetStatus, notes?: string) => {
+    if (!budget || pending) return false;
+    setActionError(null);
+    setPending(next);
+    const result = await updateBudgetStatus(budget.id, next, notes);
+    setPending(null);
+    if (result.error || !result.data) {
+      setActionError(result.error || "Failed to update the status.");
+      return false;
+    }
+    const updated = result.data;
+    setDetails((prev) => (prev ? { ...prev, budget: { ...prev.budget, ...updated } } : prev));
+    return true;
+  };
 
   const handleConfirmApproveReject = async (notes: string) => {
-    if (!budget || isUpdatingStatus) return;
-    const nextStatus = approveRejectModal.action === "approve" ? "approved" : "rejected";
-    setActionError(null);
-    setIsUpdatingStatus(true);
-    const result = await updateBudgetStatus(
-      budget.id,
-      nextStatus,
-      approveRejectModal.action === "reject" ? notes : null,
-    );
-    setIsUpdatingStatus(false);
-    if (result.error) {
-      setActionError(result.error);
-      return;
-    }
-    setBudgetDetails((prev) =>
-      prev
-        ? {
-            ...prev,
-            budget: {
-              ...prev.budget,
-              status: nextStatus,
-              rejection_reason: nextStatus === "rejected" ? notes.trim() : null,
-            },
-          }
-        : prev,
-    );
-    setApproveRejectModal({ isOpen: false, action: "approve" });
+    const ok = await changeStatus(approveRejectModal.action === "approve" ? "approved" : "rejected", notes);
+    if (ok) setApproveRejectModal({ isOpen: false, action: "approve" });
+  };
+
+  const handleConfirmVoid = async (reason: string) => {
+    if (await changeStatus("void", reason)) setIsVoidModalOpen(false);
   };
 
   const handleConfirmDelete = async () => {
@@ -358,385 +287,361 @@ export function ViewBudgetPage() {
     router.push("/budget");
   };
 
-  const handleConfirmVoid = async (_reason: string) => {
-    if (!budget || isUpdatingStatus) return;
-    setActionError(null);
-    setIsUpdatingStatus(true);
-    const result = await updateBudgetStatus(budget.id, "void");
-    setIsUpdatingStatus(false);
-    if (result.error) {
-      setActionError(result.error);
-      return;
-    }
-    setBudgetDetails((prev) =>
-      prev ? { ...prev, budget: { ...prev.budget, status: "void" } } : prev,
-    );
-    setIsVoidModalOpen(false);
-  };
-
-  const handleMarkAsPaid = async () => {
-    if (!budget || isUpdatingStatus) return;
-    setActionError(null);
-    setIsUpdatingStatus(true);
-    const result = await updateBudgetStatus(budget.id, "paid");
-    setIsUpdatingStatus(false);
-    if (result.error) {
-      setActionError(result.error);
-      return;
-    }
-    setBudgetDetails((prev) =>
-      prev ? { ...prev, budget: { ...prev.budget, status: "paid" } } : prev,
-    );
-  };
-
-  const handleSubmitForApproval = async () => {
-    if (!budget || isUpdatingStatus) return;
-    setActionError(null);
-    setIsUpdatingStatus(true);
-    const result = await updateBudgetStatus(budget.id, "awaiting_approval");
-    setIsUpdatingStatus(false);
-    if (result.error) {
-      setActionError(result.error);
-      return;
-    }
-    setBudgetDetails((prev) =>
-      prev ? { ...prev, budget: { ...prev.budget, status: "awaiting_approval" } } : prev,
-    );
-  };
-
-  const canEditBill = budget?.status !== "paid";
-
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-10 w-80" />
-        <Card>
-          <CardContent className="space-y-3 p-6">
-            <Skeleton className="h-6 w-1/3" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
-          </CardContent>
+        <BudgetBreadcrumb current="Loading" />
+        <Card className="p-6">
+          <Skeleton lines={4} label="Loading payment request" />
+        </Card>
+        <Card className="p-6">
+          <Skeleton lines={5} label="Loading payment breakdown" />
         </Card>
       </div>
     );
   }
 
-  if (errorMessage || !budget || !vendor) {
+  if (!id || errorMessage || !budget || !vendor) {
     return (
       <div className="space-y-6">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink asChild>
-                <Link href="/budget">Bills</Link>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>Not found</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>Budget request not found</EmptyTitle>
-            <EmptyDescription>
-              {errorMessage || "The budget request you are looking for does not exist."}
-            </EmptyDescription>
-          </EmptyHeader>
-          <Button onClick={() => router.push("/budget")}>Back to Bills</Button>
-        </Empty>
+        <BudgetBreadcrumb current="Not found" />
+        <Card>
+          <EmptyState
+            icon={<FileText size={24} />}
+            title="Payment request not found"
+            description={errorMessage || "It may have been deleted. Go back to the list to find another."}
+            action={
+              <Button variant="outline" onClick={() => router.push("/budget")}>
+                Back to budget
+              </Button>
+            }
+          />
+        </Card>
       </div>
     );
   }
 
+  const canEdit = budget.status !== "paid";
+  const busy = pending !== null;
+
+  // The approval history, oldest stamp first; the timeline shows the newest on top.
+  const history = ([
+    {
+      id: "created",
+      at: budget.created_at || `${budget.request_date}T09:00:00+08:00`,
+      title: "Request created",
+      meta: `${requestedByDisplay} · ${formatPeso(resolvedTotalAmount)}`,
+      icon: <FilePlus />,
+    },
+    budget.submitted_at && {
+      id: "submitted",
+      at: budget.submitted_at,
+      title: "Submitted for approval",
+      icon: <Send />,
+    },
+    budget.approved_at && {
+      id: "approved",
+      at: budget.approved_at,
+      title: "Approved",
+      meta: budget.approval_notes || undefined,
+      tone: "success" as const,
+      icon: <Check />,
+    },
+    budget.rejected_at && {
+      id: "rejected",
+      at: budget.rejected_at,
+      title: "Rejected",
+      meta: budget.rejection_reason || undefined,
+      tone: "danger" as const,
+      icon: <CircleX />,
+    },
+    budget.paid_at && {
+      id: "paid",
+      at: budget.paid_at,
+      title: "Paid",
+      meta: budget.payment_reference ? `Payment ref ${budget.payment_reference}` : undefined,
+      tone: "success" as const,
+      icon: <CircleCheck />,
+    },
+    budget.voided_at && {
+      id: "voided",
+      at: budget.voided_at,
+      title: "Voided",
+      meta: budget.void_reason || undefined,
+      tone: "danger" as const,
+      icon: <Ban />,
+    },
+  ] as Array<TimelineEvent | "" | null | undefined>).filter((event): event is TimelineEvent => Boolean(event));
+
+  const statusFact: Record<BudgetStatus, string> = {
+    draft: "Not sent yet. Submit it when the details are final.",
+    awaiting_approval: budget.submitted_at
+      ? `Submitted ${formatStamp(budget.submitted_at)} · waiting for review`
+      : "Waiting for review",
+    approved: budget.approved_at
+      ? `Approved ${formatStamp(budget.approved_at)} · ready to pay`
+      : "Ready to pay",
+    paid: budget.paid_at ? `Paid ${formatStamp(budget.paid_at)} · locked` : "Paid · locked",
+    rejected: budget.rejected_at ? `Rejected ${formatStamp(budget.rejected_at)}` : "Rejected",
+    void: budget.voided_at ? `Voided ${formatStamp(budget.voided_at)}` : "Voided",
+  };
+
   return (
     <div className="space-y-6">
-      {/* Breadcrumb */}
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/budget">Bills</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>{budget.reference_no}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <BudgetBreadcrumb current={budget.reference_no} />
 
-      {/* Page Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold tracking-tight">Payment Request</h1>
-            <Badge variant={getStatusVariant(budget.status)}>{formatStatus(budget.status)}</Badge>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{budget.reference_no}</span> · {vendor.name}
-            {" "}· {budget.request_date}
-          </p>
-        </div>
-
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handlePrintReceipt}>
-            <Printer data-icon="inline-start" />
-            Print
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleDownloadA4Pdf}>
-            <Download data-icon="inline-start" />
-            A4 PDF
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleDownloadReceiptPdf}>
-            <FileDown data-icon="inline-start" />
-            Receipt PDF
-          </Button>
-          {budget.status !== "paid" && budget.status !== "void" && (
-            <Button variant="destructive" size="sm" onClick={handleVoid}>
-              Void
-            </Button>
-          )}
-          <Button variant="outline" size="sm" disabled={!canEditBill} onClick={handleEdit}>
-            <Edit2 data-icon="inline-start" />
-            Edit
-          </Button>
-          <Button
-            variant="destructive"
-            size="sm"
-            onClick={() => {
-              setDeleteError(null);
-              setIsDeleteOpen(true);
-            }}
-          >
-            <Trash2 data-icon="inline-start" />
-            Delete
-          </Button>
-        </div>
-      </div>
-
-      {/* Action error */}
-      {actionError && (
-        <Alert variant="destructive">
-          <AlertTitle>Action failed</AlertTitle>
-          <AlertDescription>{actionError}</AlertDescription>
-        </Alert>
-      )}
-
-      {/* Payee & Reference */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Payee & Reference</CardTitle>
-          <CardDescription>Vendor, dates, and priority for this request.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <DetailRow label="Vendor / Payee" value={vendor.name} />
-            <DetailRow label="Reference No." value={budget.reference_no} mono />
-            <DetailRow label="Request Date" value={budget.request_date} />
-            <DetailRow
-              label="Priority"
-              value={
-                <Badge variant={getPriorityVariant(budget.priority_level)}>
-                  {formatPriority(budget.priority_level)}
-                </Badge>
-              }
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Payment Breakdown */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Payment Breakdown</CardTitle>
-          <CardDescription>Line items composing this payment request.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Payment Method</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Description</TableHead>
-                  <TableHead className="text-right">Amount</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {breakdowns.map((breakdown, index) => (
-                  <React.Fragment key={breakdown.id || index}>
-                    <TableRow>
-                      <TableCell>{formatPaymentMethod(breakdown.payment_method)}</TableCell>
-                      <TableCell>{breakdown.category || "—"}</TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {breakdown.description || "—"}
-                      </TableCell>
-                      <TableCell className="text-right font-medium tabular-nums">
-                        {formatPeso(breakdown.amount)}
-                      </TableCell>
-                    </TableRow>
-                    {breakdown.payment_method === "bank_transfer" && (
-                      <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableCell colSpan={4}>
-                          <div className="grid grid-cols-1 gap-4 px-2 py-1 sm:grid-cols-3">
-                            <DetailRow label="Bank Name" value={breakdown.bank_name || "—"} />
-                            <DetailRow
-                              label="Account Holder"
-                              value={breakdown.bank_account_name || "—"}
-                            />
-                            <DetailRow
-                              label="Account Number"
-                              value={maskAccountNumber(breakdown.bank_account_no)}
-                              mono
-                            />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </React.Fragment>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          <Separator />
-
-          <div className="flex justify-end">
-            <div className="text-right">
-              <div className="text-xs text-muted-foreground">Total Amount</div>
-              <div className="text-2xl font-semibold tabular-nums">
-                {formatPeso(resolvedTotalAmount)}
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Reason for Payment */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Reason for Payment</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="rounded-md border bg-muted/30 p-4">
-            <p className="whitespace-pre-wrap text-sm">
-              {budget.remarks || "No remarks provided."}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Rejection Reason */}
-      {budget.status === "rejected" && budget.rejection_reason && (
-        <Alert variant="destructive">
-          <AlertTitle>Rejection Reason</AlertTitle>
-          <AlertDescription className="whitespace-pre-wrap">
-            {budget.rejection_reason}
-          </AlertDescription>
-        </Alert>
-      )}
-
-      {/* Attachments */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Attachments</CardTitle>
-          <CardDescription>Files uploaded with this request.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {attachments.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No attachments.</p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {attachments.map((attachment) => (
-                <li
-                  key={attachment.id}
-                  className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm"
-                >
-                  <span className="truncate">{attachment.file_name}</span>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="px-0"
-                    onClick={async () => {
-                      const result = await downloadBudgetAttachment(
-                        attachment.file_path,
-                        attachment.file_name,
-                      );
-                      if (result.error) setActionError(result.error);
-                    }}
-                  >
-                    Download
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Request & Approval Info */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Request & Approval</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <DetailRow label="Requested By" value={requestedByDisplay} />
-            <DetailRow label="Submitted Date" value={budget.request_date} />
-            <DetailRow label="Checked By" value="—" />
-            <DetailRow label="Approved By" value="—" />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Footer Actions */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
-        <Button variant="outline" onClick={() => router.push("/budget")}>
-          Back to list
-        </Button>
-
-        {budget.status === "draft" && (
-          <Button onClick={handleSubmitForApproval} disabled={isUpdatingStatus}>
-            {isUpdatingStatus && (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            )}
-            Submit for Approval
-          </Button>
-        )}
-
-        {budget.status === "awaiting_approval" && (
+      <PageShell
+        title={budget.reference_no}
+        subtitle={`${vendor.name} · ${formatRequestDate(budget.request_date)}`}
+        actions={
           <>
-            <Button
-              variant="destructive"
-              onClick={handleReject}
-              disabled={isUpdatingStatus}
-            >
-              Reject
+            {canEdit ? (
+              <Button variant="outline" size="sm" onClick={() => router.push(`/budget/${budget.id}/edit`)}>
+                <Edit2 data-icon="inline-start" />
+                Edit
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" onClick={handlePrintReceipt}>
+              <Printer data-icon="inline-start" />
+              Print
             </Button>
-            <Button onClick={handleApprove} disabled={isUpdatingStatus}>
-              {isUpdatingStatus && (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              )}
-              Approve
+            <Button variant="outline" size="sm" onClick={handleDownloadA4Pdf}>
+              <Download data-icon="inline-start" />
+              A4 PDF
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleDownloadReceiptPdf}>
+              <FileDown data-icon="inline-start" />
+              Receipt PDF
+            </Button>
+            {budget.status !== "paid" && budget.status !== "void" ? (
+              <Button variant="ghost" size="sm" onClick={() => setIsVoidModalOpen(true)}>
+                <Ban data-icon="inline-start" />
+                Void
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-(--danger)"
+              onClick={() => {
+                setDeleteError(null);
+                setIsDeleteOpen(true);
+              }}
+            >
+              <Trash2 data-icon="inline-start" />
+              Delete
             </Button>
           </>
-        )}
+        }
+      >
+        {/* Status line: where the request stands, then the next step for it. */}
+        <Card className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <BudgetStatusBadge status={budget.status} />
+            <span className="text-sm text-muted-foreground">{statusFact[budget.status]}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {budget.status === "draft" ? (
+              <Button onClick={() => changeStatus("awaiting_approval")} disabled={busy}>
+                <Send data-icon="inline-start" />
+                <TextMorph>{pending === "awaiting_approval" ? "Submitting" : "Submit for approval"}</TextMorph>
+              </Button>
+            ) : null}
+            {budget.status === "awaiting_approval" ? (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => setApproveRejectModal({ isOpen: true, action: "reject" })}
+                  disabled={busy}
+                >
+                  <TextMorph>{pending === "rejected" ? "Rejecting" : "Reject"}</TextMorph>
+                </Button>
+                <Button
+                  onClick={() => setApproveRejectModal({ isOpen: true, action: "approve" })}
+                  disabled={busy}
+                >
+                  <Check data-icon="inline-start" />
+                  <TextMorph>{pending === "approved" ? "Approving" : "Approve"}</TextMorph>
+                </Button>
+              </>
+            ) : null}
+            {budget.status === "approved" ? (
+              <Button onClick={() => changeStatus("paid")} disabled={busy}>
+                <CircleCheck data-icon="inline-start" />
+                <TextMorph>{pending === "paid" ? "Marking as paid" : "Mark as paid"}</TextMorph>
+              </Button>
+            ) : null}
+          </div>
+        </Card>
 
-        {budget.status === "approved" && (
-          <Button onClick={handleMarkAsPaid} disabled={isUpdatingStatus}>
-            {isUpdatingStatus && (
-              <Loader2 data-icon="inline-start" className="animate-spin" />
-            )}
-            Mark as Paid
-          </Button>
-        )}
-      </div>
+        <Alert tone="danger" title="Action failed" open={Boolean(actionError)} onDismiss={() => setActionError(null)}>
+          {actionError ?? ""}
+        </Alert>
 
-      {/* Modals */}
+        {budget.status === "rejected" && budget.rejection_reason ? (
+          <Alert tone="warning" title="Rejected. Edit the request and submit it again.">
+            {budget.rejection_reason}
+          </Alert>
+        ) : null}
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
+            <Card className="grid grid-cols-2 gap-6 p-5 sm:grid-cols-3">
+              <DetailRow
+                label="Vendor"
+                value={
+                  <Link
+                    href={`/budget?vendor=${vendor.id}`}
+                    className="font-medium hover:underline"
+                    title={`All requests from ${vendor.name}`}
+                  >
+                    {vendor.name}
+                  </Link>
+                }
+              />
+              <DetailRow label="Reference" value={budget.reference_no} mono />
+              <DetailRow label="Request date" value={formatRequestDate(budget.request_date)} />
+              <DetailRow label="Priority" value={<PriorityBadge priority={budget.priority_level} />} />
+              <DetailRow label="Requested by" value={requestedByDisplay} />
+              <DetailRow
+                label="Total"
+                value={<span className="text-base font-medium tabular-nums">{formatPeso(resolvedTotalAmount)}</span>}
+              />
+              <div className="col-span-full">
+                <DetailRow
+                  label="Reason for payment"
+                  value={
+                    <span className="whitespace-pre-wrap">{budget.remarks || "No reason given."}</span>
+                  }
+                />
+              </div>
+            </Card>
+
+            <DataPanel
+              title="Payment breakdown"
+              description={`${breakdowns.length} ${breakdowns.length === 1 ? "line" : "lines"}`}
+              footer={
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">Total</span>
+                  <span className="text-base font-medium tabular-nums">{formatPeso(resolvedTotalAmount)}</span>
+                </div>
+              }
+            >
+              {breakdowns.length === 0 ? (
+                <EmptyState
+                  icon={<FileText size={24} />}
+                  title="No line items"
+                  description="Edit the request to add what this payment covers."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-5">Method</TableHead>
+                        <TableHead>Category</TableHead>
+                        <TableHead>Description</TableHead>
+                        <TableHead className="pr-5 text-right">Amount</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {breakdowns.map((breakdown, index) => (
+                        <React.Fragment key={breakdown.id || index}>
+                          <TableRow>
+                            <TableCell className="pl-5">{formatPaymentMethod(breakdown.payment_method)}</TableCell>
+                            <TableCell>{breakdown.category || "Uncategorised"}</TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {breakdown.description || "No description"}
+                            </TableCell>
+                            <TableCell className="pr-5 text-right font-medium tabular-nums">
+                              {formatPeso(breakdown.amount)}
+                            </TableCell>
+                          </TableRow>
+                          {breakdown.payment_method === "bank_transfer" ? (
+                            <TableRow className="bg-muted/30 hover:bg-muted/30">
+                              <TableCell colSpan={4} className="px-5">
+                                <div className="grid grid-cols-1 gap-4 py-1 sm:grid-cols-3">
+                                  <DetailRow label="Bank" value={breakdown.bank_name || "Not set"} />
+                                  <DetailRow
+                                    label="Account holder"
+                                    value={breakdown.bank_account_name || "Not set"}
+                                  />
+                                  <DetailRow
+                                    label="Account number"
+                                    value={maskAccountNumber(breakdown.bank_account_no)}
+                                    mono
+                                  />
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ) : null}
+                        </React.Fragment>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </DataPanel>
+
+            <DataPanel
+              title="Attachments"
+              description={`${attachments.length} ${attachments.length === 1 ? "file" : "files"}`}
+            >
+              {attachments.length === 0 ? (
+                <EmptyState
+                  icon={<Paperclip size={24} />}
+                  title="No attachments"
+                  description="Add the quotation or receipt so the approver can check it."
+                  action={
+                    canEdit ? (
+                      <Button variant="outline" onClick={() => router.push(`/budget/${budget.id}/edit`)}>
+                        Add files
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <ul className="divide-y">
+                  {attachments.map((attachment) => (
+                    <li key={attachment.id} className="flex items-center justify-between gap-3 px-5 py-2 text-sm">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Paperclip className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="truncate">{attachment.file_name}</span>
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          const result = await downloadBudgetAttachment(
+                            attachment.file_path,
+                            attachment.file_name,
+                          );
+                          if (result.error) setActionError(result.error);
+                        }}
+                      >
+                        <Download data-icon="inline-start" />
+                        Download
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </DataPanel>
+          </div>
+
+          <Card className="h-fit gap-4 p-5">
+            <InViewTitle text="Approval history" variant="blur" as="h2" className="text-base font-medium" />
+            <Timeline
+              events={history}
+              now={now}
+              label={`Approval history for ${budget.reference_no}`}
+              timeZone="Asia/Manila"
+              locale="en-PH"
+            />
+          </Card>
+        </div>
+      </PageShell>
+
       <BudgetActionModal
         action="void"
         isOpen={isVoidModalOpen}
@@ -749,7 +654,7 @@ export function ViewBudgetPage() {
 
       <ConfirmDeleteDialog
         isOpen={isDeleteOpen}
-        title="Delete bill"
+        title="Delete payment request"
         isDeleting={isDeleting}
         error={deleteError}
         onClose={() => setIsDeleteOpen(false)}
@@ -761,7 +666,7 @@ export function ViewBudgetPage() {
         </div>
         <p className="mt-2 text-muted-foreground">
           Its line items and attachments are deleted too.
-          {budget.status === "paid" ? " This bill is paid: it will no longer appear in the Balance Report." : ""}
+          {budget.status === "paid" ? " This request is paid: it will no longer appear in the Balance Report." : ""}
         </p>
       </ConfirmDeleteDialog>
 

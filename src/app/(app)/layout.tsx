@@ -37,11 +37,13 @@ export default async function AppLayout({
 
   return (
     <AuthProvider initialUser={user} initialProfile={profile}>
-      <SidebarProvider>
+      {/* Shell is exactly one screen tall so only <main> scrolls and the header stays put. */}
+      <SidebarProvider className="h-svh">
         <AppSidebar />
-        <SidebarInset>
+        <SidebarInset className="min-h-0 overflow-hidden">
           <SiteHeader />
-          <main className="flex-1 overflow-y-auto">
+          {/* Gutter is reserved so a scrollbar showing up mid tab transition never shifts the page. */}
+          <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
             <div className="mx-auto w-full max-w-screen-2xl px-4 py-6 lg:px-6">
               {children}
             </div>

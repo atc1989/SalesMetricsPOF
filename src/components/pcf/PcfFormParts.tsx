@@ -1,15 +1,23 @@
 "use client";
-// Pieces shared by NewPcfPage and EditPcfPage. Each page keeps its own layout, draft storage key and save call.
-import { Loader2 } from "lucide-react";
+// Pieces shared by NewPcfPage and EditPcfPage. Each page keeps its own draft storage key and save call.
+import Link from "next/link";
+import { Fragment } from "react";
 
+import { MoneyInput } from "@/components/arc/money-input/money-input";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
 
 export type PcfDraft = {
@@ -60,93 +68,73 @@ export const toPcfPayload = (draft: PcfDraft) => ({
 
 type DraftFieldProps = { draft: PcfDraft; onChange: UpdatePcfDraftField };
 
-/** PCV No., Payee and Invoice No. `pcvHint` adds the helper line under PCV No. (new entries only). */
-export function PcfReferenceFields({ draft, onChange, pcvHint }: DraftFieldProps & { pcvHint?: string }) {
+// The draft keeps pesos as text; MoneyInput works in centavos.
+const toCentavos = (pesos: string) => (pesos.trim() === "" || Number.isNaN(Number(pesos)) ? null : Math.round(Number(pesos) * 100));
+const toPesos = (centavos: number | null) => (centavos == null ? "" : String(centavos / 100));
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <>
-      <Field>
-        <FieldLabel htmlFor="pcvNo">PCV No.</FieldLabel>
-        <Input
-          id="pcvNo"
-          value={draft.pcvNo}
-          onChange={(e) => onChange("pcvNo", e.target.value)}
-          placeholder="Enter PCV number"
-        />
-        {pcvHint && <FieldDescription>{pcvHint}</FieldDescription>}
-      </Field>
-
-      <Field>
-        <FieldLabel htmlFor="payee">Payee</FieldLabel>
-        <Input
-          id="payee"
-          value={draft.payee}
-          onChange={(e) => onChange("payee", e.target.value)}
-          placeholder="Enter payee"
-        />
-      </Field>
-
-      <Field>
-        <FieldLabel htmlFor="invoiceNo">Invoice No.</FieldLabel>
-        <Input
-          id="invoiceNo"
-          value={draft.invoiceNo}
-          onChange={(e) => onChange("invoiceNo", e.target.value)}
-          placeholder="Enter invoice number"
-        />
-      </Field>
-    </>
+    <div className="grid grid-cols-1 gap-4 border-t p-5 first:border-t-0 md:grid-cols-3 md:gap-10">
+      <h2 className="text-base font-medium">{title}</h2>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 md:col-span-2">{children}</div>
+    </div>
   );
 }
 
-export function PcfDescriptionField({ draft, onChange, className }: DraftFieldProps & { className?: string }) {
-  return (
-    <Field className={className}>
-      <FieldLabel htmlFor="description">Description</FieldLabel>
-      <Textarea
-        id="description"
-        value={draft.description}
-        onChange={(e) => onChange("description", e.target.value)}
-        rows={4}
-        placeholder="Enter description"
-      />
-    </Field>
-  );
-}
+/** The voucher form: reference, description and amounts. Same layout on new and edit. */
+export function PcfFormBody({ draft, onChange, pcvHint }: DraftFieldProps & { pcvHint?: string }) {
+  const text = (field: keyof PcfDraft) => ({
+    id: field,
+    value: draft[field],
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(field, e.target.value),
+  });
 
-function AmountField({
-  id,
-  label,
-  hint,
-  draft,
-  onChange,
-}: DraftFieldProps & { id: "amountIn" | "amountOut"; label: string; hint: string }) {
   return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <InputGroup>
-        <InputGroupAddon>₱</InputGroupAddon>
-        <InputGroupInput
-          id={id}
-          type="number"
-          step="0.01"
-          value={draft[id]}
-          onChange={(e) => onChange(id, e.target.value)}
-          placeholder="0.00"
-          className="text-right tabular-nums"
-        />
-      </InputGroup>
-      <FieldDescription>{hint}</FieldDescription>
-    </Field>
-  );
-}
+    <Card className="gap-0 py-0">
+      <Section title="Voucher">
+        <Field>
+          <FieldLabel htmlFor="date">Date</FieldLabel>
+          <DatePicker id="date" value={draft.date} onChange={(value) => onChange("date", value)} placeholder="Pick a date" />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="pcvNo">PCV no.</FieldLabel>
+          <Input {...text("pcvNo")} placeholder="PCV-0001" />
+          {pcvHint ? <FieldDescription>{pcvHint}</FieldDescription> : null}
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="payee">Payee</FieldLabel>
+          <Input {...text("payee")} placeholder="Who received the cash" />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="invoiceNo">Invoice no.</FieldLabel>
+          <Input {...text("invoiceNo")} placeholder="OR-000000" />
+        </Field>
+      </Section>
 
-export function PcfAmountFields(props: DraftFieldProps) {
-  return (
-    <>
-      <AmountField id="amountIn" label="Amount In" hint="Replenishment or starting balance." {...props} />
+      <Section title="Description">
+        <Field className="sm:col-span-2">
+          <FieldLabel htmlFor="description">What it was for</FieldLabel>
+          <Textarea {...text("description")} rows={4} placeholder="Logbooks and pens for the front desk" />
+        </Field>
+      </Section>
 
-      <AmountField id="amountOut" label="Amount Out" hint="Expense paid from the fund." {...props} />
-    </>
+      <Section title="Amount">
+        {(["amountOut", "amountIn"] as const).map((field) => (
+          <MoneyInput
+            key={field}
+            id={field}
+            label={field === "amountOut" ? "Amount out" : "Amount in"}
+            description={field === "amountOut" ? "Expense paid from the fund. Fill one amount only." : "Cash added back to the fund."}
+            value={toCentavos(draft[field])}
+            onValueChange={(value) => onChange(field, toPesos(value))}
+            currencies={["PHP"]}
+            locale="en-PH"
+            quickAdd={[]}
+            min={0}
+          />
+        ))}
+      </Section>
+    </Card>
   );
 }
 
@@ -165,9 +153,33 @@ export function PcfFormActions({
         Cancel
       </Button>
       <Button type="submit" disabled={isSaving}>
-        {isSaving && <Loader2 data-icon="inline-start" className="animate-spin" />}
-        {isSaving ? "Saving…" : saveLabel}
+        <TextMorph>{isSaving ? "Saving" : saveLabel}</TextMorph>
       </Button>
     </>
+  );
+}
+
+/** "Petty cash › PCV-0012 › Edit". Items with an href are links; the last one is the current page. */
+export function PcfCrumbs({ items }: { items: { label: string; href?: string }[] }) {
+  const all = [{ label: "Petty cash", href: "/pcf" }, ...items];
+  return (
+    <Breadcrumb>
+      <BreadcrumbList>
+        {all.map((item, index) => (
+          <Fragment key={item.label + index}>
+            {index > 0 ? <BreadcrumbSeparator /> : null}
+            <BreadcrumbItem>
+              {item.href && index < all.length - 1 ? (
+                <BreadcrumbLink asChild>
+                  <Link href={item.href}>{item.label}</Link>
+                </BreadcrumbLink>
+              ) : (
+                <BreadcrumbPage>{item.label}</BreadcrumbPage>
+              )}
+            </BreadcrumbItem>
+          </Fragment>
+        ))}
+      </BreadcrumbList>
+    </Breadcrumb>
   );
 }

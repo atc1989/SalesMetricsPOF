@@ -48,3 +48,9 @@ vendor-account-link.json
 
 # database dumps (hold personal data; keep local only)
 /supabase-backups/
+
+# showcase local DB workdir (generated)
+/.showcase-db/
+
+# Showcase video working folder (captures, renders)
+/film/

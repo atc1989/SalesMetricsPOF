@@ -1,86 +1,95 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, Download, FolderOpen, Printer, Save, Trash2 } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Check, Eraser, FolderOpen, Printer, Save } from "lucide-react";
 
+import { Alert } from "@/components/arc/alert/alert";
+import { InViewTitle } from "@/components/arc/in-view-title/in-view-title";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
+import { TextShimmer } from "@/components/arc/text-shimmer/text-shimmer";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { notify } from "@/lib/notify";
 import {
-  fetchRecentPrints,
   fetchSubmissionById,
   logPrint,
   upsertSubmissionForPrint,
   type FormType,
-  type RecentPrintRow,
 } from "@/services/formPrintTracking.service";
+import "./print.css";
 
-// Shared by the three event forms: props, print tracking, saved-draft load, toolbar and action row.
-
-export type EventFormProps = {
-  showBackButton?: boolean;
-  embedded?: boolean;
-  showToolbar?: boolean;
-  showPrintRoot?: boolean;
-  showActions?: boolean;
-  onRegisterActions?: (actions: {
-    getState: () => unknown;
-    setState: (state: unknown) => void;
-    resetState: () => void;
-    validateBeforeSave?: () => boolean;
-    save?: () => void;
-    load?: () => void;
-    clear?: () => void;
-    print?: () => void;
-  }) => void;
-};
+// Shared by the three event forms: print tracking, saved-draft load, header actions, sections and fields.
 
 export const printText = (value: string) => value.trim() || "\u00A0";
 
-/** Hands the saved draft's raw JSON to `apply`, or alerts when there is none or it cannot be read. */
+/** Hands the saved draft's raw JSON to `apply`, or says there is none. */
 export function loadSavedForm(storageKey: string, apply: (saved: string) => void) {
   const saved = localStorage.getItem(storageKey);
-  if (!saved) {
-    window.alert("No saved data yet.");
-    return;
-  }
-
   try {
+    if (!saved) throw new Error("empty");
     apply(saved);
+    notify(FolderOpen, "Draft loaded");
   } catch {
-    window.alert("No saved data yet.");
+    notify(FolderOpen, "No saved draft yet");
   }
 }
 
-/** Submission id, reference number, print log and recent prints for one form type. */
-export function usePrintTracking(formType: FormType) {
+/**
+ * Submission id, reference number and print log for one form type.
+ * Loads `?submission=<id>` from the URL into the form through `apply`.
+ */
+export function usePrintTracking(formType: FormType, apply: (payload: unknown) => void) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const submissionParam = useSearchParams().get("submission");
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [referenceNo, setReferenceNo] = useState<string | null>(null);
   const [printedAt, setPrintedAt] = useState<string | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
-  const [recentPrints, setRecentPrints] = useState<RecentPrintRow[]>([]);
-
-  const loadRecentPrints = useCallback(async () => {
-    const result = await fetchRecentPrints({ formType });
-    if (!result.error) setRecentPrints(result.data);
-  }, [formType]);
+  const [printCount, setPrintCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedParam, setLoadedParam] = useState<string | null>(null);
+  const applyRef = useRef(apply);
 
   useEffect(() => {
-    loadRecentPrints();
-  }, [loadRecentPrints]);
+    applyRef.current = apply;
+  });
+
+  useEffect(() => {
+    if (!submissionParam) return;
+    let active = true;
+    fetchSubmissionById(submissionParam).then((result) => {
+      if (!active) return;
+      setLoadedParam(submissionParam);
+      if (result.error || !result.data) {
+        setError(result.error || "Failed to load submission.");
+        return;
+      }
+      applyRef.current(result.data.payload);
+      setSubmissionId(result.data.id);
+      setReferenceNo(result.data.reference_no);
+      setError(null);
+      notify(FolderOpen, `Loaded ${result.data.reference_no}`);
+    });
+    return () => {
+      active = false;
+    };
+  }, [submissionParam]);
 
   /** Saves the payload as a submission, logs the print, then opens the print dialog. */
   const print = async (payload: Record<string, unknown>) => {
     if (isPrinting) return;
     setIsPrinting(true);
-    const now = new Date().toLocaleString();
-    setPrintedAt(now);
+    setError(null);
+    setPrintedAt(new Date().toLocaleString("en-PH"));
 
     try {
       const upsert = await upsertSubmissionForPrint({ submissionId, formType, payload });
-
       if (upsert.error || !upsert.data) {
-        window.alert(upsert.error || "Failed to save print submission.");
+        setError(upsert.error || "Failed to save print submission.");
         return;
       }
 
@@ -92,34 +101,56 @@ export function usePrintTracking(formType: FormType) {
         formType,
         referenceNo: upsert.data.reference_no,
       });
-
       if (logResult.error) {
-        window.alert(logResult.error);
+        setError(logResult.error);
         return;
       }
 
-      await loadRecentPrints();
+      setPrintCount((count) => count + 1);
       window.print();
     } finally {
       setIsPrinting(false);
     }
   };
 
-  /** Loads a past submission and hands its payload to `apply`. */
-  const loadSubmission = async (id: string, apply: (payload: unknown) => void) => {
-    const result = await fetchSubmissionById(id);
-    if (result.error || !result.data) {
-      window.alert(result.error || "Failed to load submission.");
-      return;
-    }
-
-    apply(result.data.payload);
-    setSubmissionId(result.data.id);
-    setReferenceNo(result.data.reference_no);
-    notify(FolderOpen, `Loaded ${result.data.reference_no}`);
+  /** Starts a new submission: a cleared form must not print over the one it was loaded from. */
+  const reset = () => {
+    setSubmissionId(null);
+    setReferenceNo(null);
+    setError(null);
+    if (submissionParam) router.replace(pathname);
   };
 
-  return { referenceNo, printedAt, isPrinting, recentPrints, print, loadSubmission };
+  const isLoading = Boolean(submissionParam) && loadedParam !== submissionParam;
+
+  return { referenceNo, printedAt, isPrinting, isLoading, printCount, error, setError, print, reset };
+}
+
+/** Muted status line and any print or load error, under the page header. */
+export function FormStatus({ tracking }: { tracking: ReturnType<typeof usePrintTracking> }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        {tracking.isLoading ? (
+          <TextShimmer>Loading saved form…</TextShimmer>
+        ) : (
+          <TextMorph>
+            {tracking.referenceNo
+              ? `Editing ${tracking.referenceNo}. Printing again updates it.`
+              : "New form. Printing gives it a reference number."}
+          </TextMorph>
+        )}
+      </p>
+      <Alert
+        open={Boolean(tracking.error)}
+        tone="danger"
+        title="Couldn't save or print this form"
+        onDismiss={() => tracking.setError(null)}
+      >
+        {tracking.error ?? ""}
+      </Alert>
+    </div>
+  );
 }
 
 /** Reference number and print date lines at the top of every printed form. */
@@ -144,84 +175,155 @@ export function PrintMeta({
   );
 }
 
-export function FormToolbar({
-  showBackButton,
-  className = "form-toolbar no-print",
-  leftClassName = "form-toolbar__left",
-  type,
-}: {
-  showBackButton: boolean;
-  className?: string;
-  leftClassName?: string;
-  type?: "button";
-}) {
-  const router = useRouter();
-
-  return (
-    <div className={className}>
-      {showBackButton ? (
-        <div className={leftClassName}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="no-print"
-            type={type}
-            onClick={() => router.push("/event-forms")}
-          >
-            <ArrowLeft data-icon="inline-start" />
-            Back to Forms
-          </Button>
-        </div>
-      ) : (
-        <div />
-      )}
-    </div>
-  );
-}
-
-export function FormBottomActions({
+/** Header actions for a form page. Print is the one primary action. */
+export function FormActions({
   onSave,
   onLoad,
   onClear,
   onPrint,
   isPrinting,
-  type,
 }: {
-  onSave: () => void;
+  /** Returns false when validation stops the save. */
+  onSave: () => boolean;
   onLoad: () => void;
   onClear: () => void;
   onPrint: () => void;
   isPrinting: boolean;
-  type?: "button";
 }) {
+  const router = useRouter();
+  const [saved, setSaved] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 1600);
+    return () => clearTimeout(timer);
+  }, [saved]);
+
   return (
-    <div className="form-actions-bottom no-print">
-      <Button variant="outline" size="sm" className="no-print" type={type} onClick={onSave}>
-        <Save className="form-btn__icon" />
-        Save
+    <>
+      <Button type="button" variant="ghost" onClick={() => router.push("/event-forms")}>
+        <ArrowLeft />
+        All forms
       </Button>
-      <Button variant="outline" size="sm" className="no-print" type={type} onClick={onLoad}>
-        <Download className="form-btn__icon" />
-        Load
-      </Button>
-      <Button variant="outline" size="sm" className="no-print" type={type} onClick={onClear}>
-        <Trash2 className="form-btn__icon" />
+      <Button type="button" variant="ghost" onClick={() => setConfirmClear(true)}>
+        <Eraser />
         Clear
       </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="no-print"
-        type={type}
-        onClick={onPrint}
-        disabled={isPrinting}
-      >
-        <Printer className="form-btn__icon" />
-        Print
+      <Button type="button" variant="outline" onClick={onLoad}>
+        <FolderOpen />
+        Load draft
       </Button>
-      <span className="print-hint no-print">
-        Disable Headers and Footers in the print dialog for best results.
-      </span>
+      <Button type="button" variant="outline" onClick={() => {
+          if (onSave()) setSaved(true);
+        }}>
+        {saved ? <Check /> : <Save />}
+        <TextMorph>{saved ? "Saved" : "Save draft"}</TextMorph>
+      </Button>
+      <Button type="button" onClick={onPrint} disabled={isPrinting}>
+        <Printer />
+        <TextMorph>{isPrinting ? "Printing…" : "Print"}</TextMorph>
+      </Button>
+      <ConfirmDialog
+        isOpen={confirmClear}
+        title="Clear this form?"
+        description="Every field goes back to empty and the saved draft is removed. Printed copies stay in Recent prints."
+        confirmLabel="Clear form"
+        destructive
+        onClose={() => setConfirmClear(false)}
+        onConfirm={() => {
+          setConfirmClear(false);
+          onClear();
+        }}
+      />
+    </>
+  );
+}
+
+export function PrintHint() {
+  return (
+    <p className="no-print text-xs text-muted-foreground">
+      For a clean page, turn off headers and footers in the print dialog.
+    </p>
+  );
+}
+
+/** One titled card per form section; the title eases in as it scrolls into view. */
+export function FormSection({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <Card className="gap-4 p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <InViewTitle as="h2" text={title} className="text-base font-medium" />
+        {aside}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+/** Label above the control, 13px muted, error under the field. */
+export function FieldShell({
+  label,
+  htmlFor,
+  requiredMark,
+  error,
+  errorId,
+  className,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  requiredMark?: boolean;
+  error?: string;
+  errorId?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={["flex min-w-0 flex-col gap-1.5", className].filter(Boolean).join(" ")}>
+      <label htmlFor={htmlFor} className="text-[13px] text-muted-foreground">
+        {label}
+        {requiredMark ? (
+          <span aria-hidden="true" className="ml-1 text-(--danger)">
+            *
+          </span>
+        ) : null}
+      </label>
+      {children}
+      {error ? (
+        <p id={errorId} className="text-xs text-(--danger)">
+          {error}
+        </p>
+      ) : null}
     </div>
+  );
+}
+
+type TextFieldProps = ComponentProps<typeof Input> & {
+  label: string;
+  requiredMark?: boolean;
+  error?: string;
+};
+
+export function TextField({ label, requiredMark, error, id, className, ...props }: TextFieldProps) {
+  const autoId = useId();
+  const fieldId = id ?? autoId;
+  return (
+    <FieldShell
+      label={label}
+      htmlFor={fieldId}
+      requiredMark={requiredMark}
+      error={error}
+      errorId={`${fieldId}-error`}
+      className={className}
+    >
+      <Input
+        id={fieldId}
+        aria-required={requiredMark || undefined}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${fieldId}-error` : undefined}
+        {...props}
+      />
+    </FieldShell>
   );
 }

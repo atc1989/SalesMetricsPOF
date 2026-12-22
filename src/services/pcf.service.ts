@@ -285,7 +285,7 @@ export async function createPcfTransaction(payload: CreatePcfTransactionPayload)
   if ((amountIn > 0 && amountOut > 0) || (amountIn <= 0 && amountOut <= 0)) {
     return {
       data: null as PcfTransaction | null,
-      error: "Enter either Amount In or Amount Out."
+      error: "Enter an amount in or an amount out, not both."
     };
   }
 
@@ -387,7 +387,7 @@ export async function updatePcfTransaction(
   if ((amountIn > 0 && amountOut > 0) || (amountIn <= 0 && amountOut <= 0)) {
     return {
       data: null as PcfTransaction | null,
-      error: "Enter either Amount In or Amount Out."
+      error: "Enter an amount in or an amount out, not both."
     };
   }
 

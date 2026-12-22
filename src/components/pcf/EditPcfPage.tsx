@@ -1,8 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, SearchX } from "lucide-react";
 import { notify } from "@/lib/notify";
 
 import {
@@ -11,32 +10,16 @@ import {
 } from "@/services/pcf.service";
 import type { PcfTransaction } from "@/types/billing";
 
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@/components/ui/breadcrumb";
+import { Alert } from "@/components/arc/alert/alert";
+import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import { Skeleton } from "@/components/arc/skeleton/skeleton";
+import { PageShell } from "@/components/layout/PageShell";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  PcfAmountFields,
-  PcfDescriptionField,
+  PcfCrumbs,
   PcfFormActions,
-  PcfReferenceFields,
+  PcfFormBody,
   emptyPcfDraft,
   normalizePcfDraft,
   toPcfPayload,
@@ -60,7 +43,7 @@ export function EditPcfPage() {
   const id = Array.isArray(params?.id) ? params.id[0] : (params?.id as string | undefined);
   const router = useRouter();
   const [draft, setDraft] = useState<PcfDraft>(emptyPcfDraft);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(Boolean(id));
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [loadedTransaction, setLoadedTransaction] = useState<PcfTransaction | null>(null);
@@ -72,14 +55,8 @@ export function EditPcfPage() {
 
   useEffect(() => {
     let isMounted = true;
+    if (!id) return;
 
-    if (!id) {
-      setIsLoading(false);
-      setErrorMessage("PCV not found.");
-      return;
-    }
-
-    setIsLoading(true);
     getPcfTransactionById(id)
       .then((result) => {
         if (!isMounted) return;
@@ -150,7 +127,7 @@ export function EditPcfPage() {
         return;
       }
       if (draftStorageKey) window.sessionStorage.removeItem(draftStorageKey);
-      notify(CheckCircle2, "PCV updated.");
+      notify(CheckCircle2, "Voucher updated");
       router.push(`/pcf/${id}`);
     } finally {
       setIsSaving(false);
@@ -160,137 +137,41 @@ export function EditPcfPage() {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <Skeleton className="h-6 w-48" />
-        <Skeleton className="h-10 w-80" />
-        <Card>
-          <CardContent className="space-y-3 p-6">
-            <Skeleton className="h-6 w-1/3" />
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
-          </CardContent>
+        <PcfCrumbs items={[{ label: "Edit" }]} />
+        <Card className="p-5">
+          <Skeleton label="Loading voucher" lines={5} />
         </Card>
       </div>
     );
   }
 
-  if (errorMessage && !loadedTransaction) {
+  if (!id || (errorMessage && !loadedTransaction)) {
     return (
-      <div className="space-y-6">
-        <Breadcrumb>
-          <BreadcrumbList>
-            <BreadcrumbItem>
-              <BreadcrumbLink asChild>
-                <Link href="/pcf">Petty Cash</Link>
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              <BreadcrumbPage>Not found</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>PCV not found</EmptyTitle>
-            <EmptyDescription>
-              {errorMessage || "The petty cash transaction you are looking for does not exist."}
-            </EmptyDescription>
-          </EmptyHeader>
-          <Button onClick={() => router.push("/pcf")}>Back to Petty Cash</Button>
-        </Empty>
+      <div className="space-y-4">
+        <PcfCrumbs items={[{ label: "Not found" }]} />
+        <EmptyState
+          icon={<SearchX size={24} />}
+          title="Voucher not found"
+          description={errorMessage || "It may have been deleted."}
+          action={<Button onClick={() => router.push("/pcf")}>Back to petty cash</Button>}
+        />
       </div>
     );
   }
 
-  const pcvLabel = loadedTransaction?.pcv_number?.trim() || draft.pcvNo || "PCV";
+  const pcvLabel = loadedTransaction?.pcv_number?.trim() || draft.pcvNo || "Voucher";
+  const actions = <PcfFormActions isSaving={isSaving} onCancel={handleCancel} saveLabel="Save changes" />;
 
   return (
-    <form onSubmit={handleSave} className="space-y-6">
-      {/* Breadcrumb */}
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/pcf">Petty Cash</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            {id ? (
-              <BreadcrumbLink asChild>
-                <Link href={`/pcf/${id}`}>{pcvLabel}</Link>
-              </BreadcrumbLink>
-            ) : (
-              <BreadcrumbPage>{pcvLabel}</BreadcrumbPage>
-            )}
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage>Edit</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
-
-      {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Edit PCV Entry</h1>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{pcvLabel}</span> — update this
-            petty cash voucher entry.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <PcfFormActions isSaving={isSaving} onCancel={handleCancel} saveLabel="Save Changes" />
-        </div>
-      </div>
-
-      {errorMessage && (
-        <Alert variant="destructive">
-          <AlertTitle>Cannot save PCV</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
+    <form onSubmit={handleSave} className="space-y-4">
+      <PcfCrumbs items={[{ label: pcvLabel, href: id ? `/pcf/${id}` : undefined }, { label: "Edit" }]} />
+      <PageShell title={`Edit ${pcvLabel}`} subtitle={loadedTransaction?.payee ?? undefined} actions={actions}>
+        <Alert tone="danger" title="Cannot save voucher" open={!!errorMessage}>
+          {errorMessage ?? ""}
         </Alert>
-      )}
-
-      {/* Entry Details */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Entry Details</CardTitle>
-          <CardDescription>
-            Identification, payee, and amounts for this voucher.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <Field>
-                <FieldLabel htmlFor="date">Date</FieldLabel>
-                <Input
-                  id="date"
-                  type="date"
-                  value={draft.date}
-                  onChange={(e) => updateDraftField("date", e.target.value)}
-                />
-              </Field>
-
-              <PcfReferenceFields draft={draft} onChange={updateDraftField} />
-
-              <PcfDescriptionField
-                draft={draft}
-                onChange={updateDraftField}
-                className="md:col-span-2"
-              />
-
-              <PcfAmountFields draft={draft} onChange={updateDraftField} />
-            </div>
-          </FieldGroup>
-        </CardContent>
-      </Card>
-
-      {/* Footer */}
-      <div className="flex flex-wrap items-center justify-end gap-2 pb-4">
-        <PcfFormActions isSaving={isSaving} onCancel={handleCancel} saveLabel="Save Changes" />
-      </div>
+        <PcfFormBody draft={draft} onChange={updateDraftField} />
+        <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
+      </PageShell>
     </form>
   );
 }

@@ -1,16 +1,22 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { AutoGrowTextarea } from "@/components/AutoGrowTextarea";
+
+import { Checkbox } from "@/components/arc/checkbox/checkbox";
+import { PageShell } from "@/components/layout/PageShell";
+import { Textarea } from "@/components/ui/textarea";
 import { RecentPrintsTable } from "./RecentPrintsTable";
 import {
-  FormBottomActions,
-  FormToolbar,
+  FieldShell,
+  FormActions,
+  FormSection,
+  FormStatus,
+  PrintHint,
   PrintMeta,
+  TextField,
   loadSavedForm,
   printText,
   usePrintTracking,
-  type EventFormProps,
 } from "./EventFormParts";
 import "./EventRequestForm.css";
 
@@ -143,51 +149,55 @@ const getValidationErrors = (state: EventRequestFormState): EventRequestValidati
   return errors;
 };
 
-type FormInputProps = React.InputHTMLAttributes<HTMLInputElement> & {
-  label: string;
-  requiredMark?: boolean;
-  error?: string;
-};
+type ChoiceOption<T extends string> = { value: T; label: string };
 
-function FormInput({ label, requiredMark, error, className = "", ...props }: FormInputProps) {
+/** One choice among a few visible options. */
+function ChoiceGroup<T extends string>({
+  legend,
+  name,
+  value,
+  options,
+  onChange,
+}: {
+  legend: string;
+  name: string;
+  value: T;
+  options: ChoiceOption<T>[];
+  onChange: (value: T) => void;
+}) {
   return (
-    <label className="erf-field">
-      <span className="erf-label">
-        {label}
-        {requiredMark ? <span className="erf-required">*</span> : null}
-      </span>
-      <input className={`erf-input ${className}`.trim()} {...props} />
-      {error ? <span className="erf-error">{error}</span> : null}
-    </label>
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1.5 text-[13px] text-muted-foreground">{legend}</legend>
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        {options.map((option) => (
+          <label key={option.value} className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name={name}
+              className="size-4 accent-(--foreground)"
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
-type FormTextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
-  label: string;
-};
+const yesNo: ChoiceOption<YesNo>[] = [
+  { value: "yes", label: "Yes" },
+  { value: "no", label: "No" },
+];
 
-function FormTextarea({ label, className = "", ...props }: FormTextareaProps) {
-  return (
-    <label className="erf-field">
-      <span className="erf-label">{label}</span>
-      <AutoGrowTextarea className={`erf-textarea ${className}`.trim()} {...props} />
-    </label>
-  );
-}
-
-type FormSectionProps = {
-  title: string;
-  children: React.ReactNode;
-};
-
-function FormSection({ title, children }: FormSectionProps) {
-  return (
-    <section className="erf-section">
-      <h2>{title}</h2>
-      {children}
-    </section>
-  );
-}
+const avOptions: { key: keyof EventRequestFormState; label: string }[] = [
+  { key: "avProjector", label: "Projector" },
+  { key: "avMicrophone", label: "Microphone" },
+  { key: "avSpeakers", label: "Speakers" },
+  { key: "avLaptopComputer", label: "Laptop or computer" },
+  { key: "avZoomStreamingSupport", label: "Zoom or streaming support" },
+];
 
 function mark(checked: boolean) {
   return checked ? "\u2611" : "\u2610";
@@ -210,17 +220,14 @@ function PrintField({ label, value, multiline = false }: PrintFieldProps) {
   );
 }
 
-export function EventRequestForm({
-  showBackButton = true,
-  embedded = false,
-  showToolbar = true,
-  showPrintRoot = true,
-  showActions = true,
-  onRegisterActions,
-}: EventFormProps) {
+export function EventRequestForm() {
   const [formState, setFormState] = useState<EventRequestFormState>(initialState);
   const [showValidation, setShowValidation] = useState(false);
-  const tracking = usePrintTracking("ER");
+  const tracking = usePrintTracking("ER", (payload) => {
+    setShowValidation(false);
+    setFormState(normalizeEventRequestFormState(payload));
+  });
+  const descriptionId = useId();
 
   const validationErrors = useMemo(
     () => (showValidation ? getValidationErrors(formState) : {}),
@@ -231,20 +238,17 @@ export function EventRequestForm({
     setFormState((prev) => ({ ...prev, [key]: value }));
   };
 
-  const validateBeforeSave = () => {
-    setShowValidation(true);
-    return Object.keys(getValidationErrors(formState)).length === 0;
-  };
-
-  const handleReset = () => {
-    setShowValidation(false);
-    setFormState(initialState);
-    localStorage.removeItem(storageKey);
-  };
+  const field = (key: keyof EventRequestFormState) => ({
+    value: formState[key] as string,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => updateField(key, e.target.value as never),
+    error: validationErrors[key],
+  });
 
   const handleSave = () => {
-    if (!validateBeforeSave()) return;
+    setShowValidation(true);
+    if (Object.keys(getValidationErrors(formState)).length > 0) return false;
     localStorage.setItem(storageKey, JSON.stringify(formState));
+    return true;
   };
 
   const handleLoad = () =>
@@ -254,36 +258,16 @@ export function EventRequestForm({
     });
 
   const handleClear = () => {
-    if (!window.confirm("Clear this form?")) return;
-    handleReset();
+    setShowValidation(false);
+    setFormState(initialState);
+    localStorage.removeItem(storageKey);
+    tracking.reset();
   };
 
   const handlePrint = () => tracking.print(formState as Record<string, unknown>);
 
-  useEffect(() => {
-    onRegisterActions?.({
-      getState: () => formState,
-      setState: (nextState) => {
-        setShowValidation(false);
-        setFormState(normalizeEventRequestFormState(nextState));
-      },
-      resetState: handleReset,
-      validateBeforeSave,
-      save: handleSave,
-      load: handleLoad,
-      clear: handleClear,
-      print: handlePrint,
-    });
-  }, [onRegisterActions, formState]);
-
-  const handleLoadSubmission = (id: string) =>
-    tracking.loadSubmission(id, (payload) => {
-      setShowValidation(false);
-      setFormState(normalizeEventRequestFormState(payload));
-    });
-
   const printRoot =
-    showPrintRoot && typeof document !== "undefined"
+    typeof document !== "undefined"
       ? createPortal(
             <div id="print-root" className="print-only">
               <PrintMeta referenceNo={tracking.referenceNo} printedAt={tracking.printedAt} />
@@ -392,385 +376,163 @@ export function EventRequestForm({
       : null;
 
   return (
-    <div
-      className={
-        embedded
-          ? "erf-page form-page form-page--embedded"
-          : "erf-page erf-page-standalone form-page form-page--standalone"
+    <PageShell
+      title="Event request"
+      subtitle="Book a venue, equipment and people at least 5 days before the event."
+      actions={
+        <FormActions
+          onSave={handleSave}
+          onLoad={handleLoad}
+          onClear={handleClear}
+          onPrint={handlePrint}
+          isPrinting={tracking.isPrinting}
+        />
       }
     >
-      <div className={embedded ? "form-page-body" : "pt-16 form-page-body"}>
-        <div
-          className={
-            embedded ? "erf-shell form-shell" : "erf-shell form-shell max-w-[1440px] mx-auto px-4 md:px-6 py-6 md:py-8"
-          }
-        >
-          {showToolbar && (
-            <FormToolbar
-              showBackButton={showBackButton}
-              className="erf-header-actions no-print"
-              leftClassName="form-toolbar__left no-print"
-              type="button"
-            />
-          )}
+      <div className="no-print space-y-6">
+        <FormStatus tracking={tracking} />
 
-          <div className="screen-form no-print form-screen">
-            <div className="form-screen__body">
-              <header className="erf-screen-top">
-                <h1>Event Request Form</h1>
-                <p>
-                  Complete the details below. This is the interactive entry form. Print preview will generate the formal
-                  filled document.
-                </p>
-              </header>
-
-            <div className="erf-columns">
-              <div className="erf-column">
-                <FormSection title="1. CONTACT INFORMATION">
-                  <FormInput
-                    label="Name"
-                    requiredMark
-                    value={formState.name}
-                    onChange={(e) => updateField("name", e.target.value)}
-                    error={validationErrors.name}
-                  />
-                  <FormInput
-                    label="Organization/Department"
-                    value={formState.organizationDepartment}
-                    onChange={(e) => updateField("organizationDepartment", e.target.value)}
-                  />
-                  <FormInput
-                    label="Phone No."
-                    requiredMark
-                    value={formState.phoneNo}
-                    onChange={(e) => updateField("phoneNo", e.target.value)}
-                    error={validationErrors.phoneNo}
-                  />
-                  <FormInput
-                    label="Email Address"
-                    type="email"
-                    value={formState.emailAddress}
-                    onChange={(e) => updateField("emailAddress", e.target.value)}
-                    error={validationErrors.emailAddress}
-                  />
-                </FormSection>
-
-                <FormSection title="2. EVENT DETAILS">
-                  <FormInput
-                    label="Event Title"
-                    requiredMark
-                    value={formState.eventTitle}
-                    onChange={(e) => updateField("eventTitle", e.target.value)}
-                    error={validationErrors.eventTitle}
-                  />
-                  <FormTextarea
-                    label="Event Description"
-                    rows={3}
-                    value={formState.eventDescription}
-                    onChange={(e) => updateField("eventDescription", e.target.value)}
-                  />
-                  <fieldset className="erf-choice-group">
-                    <legend>Event Type (check one)</legend>
-                    <label className="erf-choice">
-                      <input
-                        type="radio"
-                        name="event-type"
-                        checked={formState.eventType === "meeting"}
-                        onChange={() => updateField("eventType", "meeting")}
-                      />
-                      <span>Meeting - GBP Product Presentation</span>
-                    </label>
-                    <label className="erf-choice">
-                      <input
-                        type="radio"
-                        name="event-type"
-                        checked={formState.eventType === "workshop"}
-                        onChange={() => updateField("eventType", "workshop")}
-                      />
-                      <span>Workshop - Grinders Distributors Orientation</span>
-                    </label>
-                  </fieldset>
-                  <FormInput
-                    label="Date(s)"
-                    requiredMark
-                    value={formState.eventDates}
-                    onChange={(e) => updateField("eventDates", e.target.value)}
-                    error={validationErrors.eventDates}
-                  />
-                  <div className="erf-inline-grid">
-                    <FormInput
-                      label="Time: From"
-                      requiredMark
-                      type="time"
-                      value={formState.timeFrom}
-                      onChange={(e) => updateField("timeFrom", e.target.value)}
-                      error={validationErrors.timeFrom}
-                    />
-                    <FormInput
-                      label="To"
-                      requiredMark
-                      type="time"
-                      value={formState.timeTo}
-                      onChange={(e) => updateField("timeTo", e.target.value)}
-                      error={validationErrors.timeTo}
-                    />
-                  </div>
-                  <fieldset className="erf-choice-group">
-                    <legend>Is this a recurring event?</legend>
-                    <div className="erf-yes-no-row">
-                      <label className="erf-choice">
-                        <input
-                          type="radio"
-                          name="recurring"
-                          checked={formState.recurringEvent === "yes"}
-                          onChange={() => updateField("recurringEvent", "yes")}
-                        />
-                        <span>Yes</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="radio"
-                          name="recurring"
-                          checked={formState.recurringEvent === "no"}
-                          onChange={() => updateField("recurringEvent", "no")}
-                        />
-                        <span>No</span>
-                      </label>
-                    </div>
-                  </fieldset>
-                  <FormInput
-                    label="If Yes, please specify recurrence"
-                    value={formState.recurrenceDetails}
-                    onChange={(e) => updateField("recurrenceDetails", e.target.value)}
-                  />
-                </FormSection>
-
-                <FormSection title="3. LOCATION & SET-UP NEEDS">
-                  <FormInput
-                    label="Preferred Venue/Room"
-                    value={formState.preferredVenueRoom}
-                    onChange={(e) => updateField("preferredVenueRoom", e.target.value)}
-                  />
-                  <FormInput
-                    label="Expected attendance"
-                    type="number"
-                    min={0}
-                    value={formState.expectedAttendance}
-                    onChange={(e) => updateField("expectedAttendance", e.target.value)}
-                    error={validationErrors.expectedAttendance}
-                  />
-                  <fieldset className="erf-choice-group">
-                    <legend>Room Set-Up Required</legend>
-                    <label className="erf-choice">
-                      <input
-                        type="checkbox"
-                        checked={formState.roomSetupClassroomStyle}
-                        onChange={(e) => updateField("roomSetupClassroomStyle", e.target.checked)}
-                      />
-                      <span>Classroom Style</span>
-                    </label>
-                  </fieldset>
-                  <fieldset className="erf-choice-group">
-                    <legend>Audio/Visual Requirements</legend>
-                    <div className="erf-av-list">
-                      <label className="erf-choice">
-                        <input
-                          type="checkbox"
-                          checked={formState.avProjector}
-                          onChange={(e) => updateField("avProjector", e.target.checked)}
-                        />
-                        <span>Projector</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="checkbox"
-                          checked={formState.avMicrophone}
-                          onChange={(e) => updateField("avMicrophone", e.target.checked)}
-                        />
-                        <span>Microphone</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="checkbox"
-                          checked={formState.avSpeakers}
-                          onChange={(e) => updateField("avSpeakers", e.target.checked)}
-                        />
-                        <span>Speakers</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="checkbox"
-                          checked={formState.avLaptopComputer}
-                          onChange={(e) => updateField("avLaptopComputer", e.target.checked)}
-                        />
-                        <span>Laptop/Computer</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="checkbox"
-                          checked={formState.avZoomStreamingSupport}
-                          onChange={(e) => updateField("avZoomStreamingSupport", e.target.checked)}
-                        />
-                        <span>Zoom/Streaming Support</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="checkbox"
-                          checked={formState.avOthersChecked}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            updateField("avOthersChecked", checked);
-                            if (!checked) updateField("avOthersText", "");
-                          }}
-                        />
-                        <span>Others</span>
-                      </label>
-                    </div>
-                    {formState.avOthersChecked ? (
-                      <FormInput
-                        label="Specify others"
-                        value={formState.avOthersText}
-                        onChange={(e) => updateField("avOthersText", e.target.value)}
-                        error={validationErrors.avOthersText}
-                      />
-                    ) : null}
-                  </fieldset>
-                </FormSection>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="space-y-6">
+            <FormSection title="1. Contact information">
+              <TextField label="Name" requiredMark {...field("name")} />
+              <TextField label="Organization or department" {...field("organizationDepartment")} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Phone no." requiredMark type="tel" {...field("phoneNo")} />
+                <TextField label="Email address" type="email" {...field("emailAddress")} />
               </div>
+            </FormSection>
 
-              <div className="erf-column">
-                <FormSection title="4. ADDITIONAL SERVICES (IF Applicable)">
-                  <fieldset className="erf-choice-group">
-                    <legend>Catering Needed?</legend>
-                    <div className="erf-yes-no-row">
-                      <label className="erf-choice">
-                        <input
-                          type="radio"
-                          name="catering"
-                          checked={formState.cateringNeeded === "yes"}
-                          onChange={() => updateField("cateringNeeded", "yes")}
-                        />
-                        <span>Yes</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="radio"
-                          name="catering"
-                          checked={formState.cateringNeeded === "no"}
-                          onChange={() => updateField("cateringNeeded", "no")}
-                        />
-                        <span>No</span>
-                      </label>
-                    </div>
-                  </fieldset>
-                  <FormInput
-                    label="If Yes, specify"
-                    value={formState.cateringSpecify}
-                    onChange={(e) => updateField("cateringSpecify", e.target.value)}
-                  />
-                  <fieldset className="erf-choice-group">
-                    <legend>Security</legend>
-                    <div className="erf-yes-no-row">
-                      <label className="erf-choice">
-                        <input
-                          type="radio"
-                          name="security"
-                          checked={formState.securityNeeded === "yes"}
-                          onChange={() => updateField("securityNeeded", "yes")}
-                        />
-                        <span>Yes</span>
-                      </label>
-                      <label className="erf-choice">
-                        <input
-                          type="radio"
-                          name="security"
-                          checked={formState.securityNeeded === "no"}
-                          onChange={() => updateField("securityNeeded", "no")}
-                        />
-                        <span>No</span>
-                      </label>
-                    </div>
-                  </fieldset>
-                </FormSection>
-
-                <FormSection title="5. AUTHORIZATION & SUBMISSION">
-                  <FormInput
-                    label="Requested By"
-                    requiredMark
-                    value={formState.requestedBy}
-                    onChange={(e) => updateField("requestedBy", e.target.value)}
-                    error={validationErrors.requestedBy}
-                  />
-                  <FormInput
-                    label="Date Of Request"
-                    requiredMark
-                    type="date"
-                    value={formState.dateOfRequest}
-                    onChange={(e) => updateField("dateOfRequest", e.target.value)}
-                    error={validationErrors.dateOfRequest}
-                  />
-                  <FormInput
-                    label="Signature / Full Name"
-                    value={formState.signature}
-                    onChange={(e) => updateField("signature", e.target.value)}
-                  />
-                  <FormInput
-                    label="Organizer"
-                    value={formState.organizer}
-                    onChange={(e) => updateField("organizer", e.target.value)}
-                  />
-                  <FormInput
-                    label="Prayer/Technical"
-                    value={formState.prayerTechnical}
-                    onChange={(e) => updateField("prayerTechnical", e.target.value)}
-                  />
-                  <FormInput label="Host" value={formState.host} onChange={(e) => updateField("host", e.target.value)} />
-                  <FormInput
-                    label="Speaker"
-                    value={formState.speaker}
-                    onChange={(e) => updateField("speaker", e.target.value)}
-                  />
-                  <FormInput
-                    label="Testimony 1)"
-                    value={formState.testimony1}
-                    onChange={(e) => updateField("testimony1", e.target.value)}
-                  />
-                  <FormInput
-                    label="Testimony 2)"
-                    value={formState.testimony2}
-                    onChange={(e) => updateField("testimony2", e.target.value)}
-                  />
-                  <div className="erf-note-block">
-                    <h3>NOTE: For Speakers Attire:</h3>
-                    <ol>
-                      <li>At least polo shirt</li>
-                      <li>If T-Shirt w/ round neck, use blazer/coat</li>
-                    </ol>
-                  </div>
-                </FormSection>
-              </div>
-            </div>
-
-              <RecentPrintsTable formType="ER" rows={tracking.recentPrints} onLoad={handleLoadSubmission} />
-            </div>
-
-            {showActions ? (
-              <FormBottomActions
-                onSave={handleSave}
-                onLoad={handleLoad}
-                onClear={handleClear}
-                onPrint={handlePrint}
-                isPrinting={tracking.isPrinting}
-                type="button"
+            <FormSection title="2. Event details">
+              <TextField label="Event title" requiredMark {...field("eventTitle")} />
+              <FieldShell label="Event description" htmlFor={descriptionId}>
+                <Textarea
+                  id={descriptionId}
+                  rows={3}
+                  value={formState.eventDescription}
+                  onChange={(e) => updateField("eventDescription", e.target.value)}
+                />
+              </FieldShell>
+              <ChoiceGroup
+                legend="Event type"
+                name="event-type"
+                value={formState.eventType}
+                onChange={(value) => updateField("eventType", value)}
+                options={[
+                  { value: "meeting", label: "Meeting: GBP product presentation" },
+                  { value: "workshop", label: "Workshop: distributors orientation" },
+                ]}
               />
-            ) : null}
+              <TextField label="Date(s)" requiredMark {...field("eventDates")} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="From" requiredMark type="time" {...field("timeFrom")} />
+                <TextField label="To" requiredMark type="time" {...field("timeTo")} />
+              </div>
+              <ChoiceGroup
+                legend="Recurring event?"
+                name="recurring"
+                value={formState.recurringEvent}
+                onChange={(value) => updateField("recurringEvent", value)}
+                options={yesNo}
+              />
+              {formState.recurringEvent === "yes" ? (
+                <TextField label="How often?" {...field("recurrenceDetails")} />
+              ) : null}
+            </FormSection>
+
+            <FormSection title="3. Location and set-up">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Preferred venue or room" {...field("preferredVenueRoom")} />
+                <TextField
+                  label="Expected attendance"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  className="[&_input]:tabular-nums"
+                  {...field("expectedAttendance")}
+                />
+              </div>
+              <fieldset className="flex flex-col gap-1">
+                <legend className="mb-1 text-[13px] text-muted-foreground">Room and audio/visual needs</legend>
+                <div className="grid gap-x-6 sm:grid-cols-2">
+                  <Checkbox
+                    label="Classroom style set-up"
+                    checked={formState.roomSetupClassroomStyle}
+                    onCheckedChange={(checked) => updateField("roomSetupClassroomStyle", checked === true)}
+                  />
+                  {avOptions.map((option) => (
+                    <Checkbox
+                      key={option.key}
+                      label={option.label}
+                      checked={formState[option.key] as boolean}
+                      onCheckedChange={(checked) => updateField(option.key, (checked === true) as never)}
+                    />
+                  ))}
+                  <Checkbox
+                    label="Others"
+                    checked={formState.avOthersChecked}
+                    onCheckedChange={(checked) => {
+                      updateField("avOthersChecked", checked === true);
+                      if (checked !== true) updateField("avOthersText", "");
+                    }}
+                  />
+                </div>
+              </fieldset>
+              {formState.avOthersChecked ? <TextField label="Other needs" {...field("avOthersText")} /> : null}
+            </FormSection>
           </div>
 
-          {printRoot}
+          <div className="space-y-6">
+            <FormSection title="4. Additional services">
+              <ChoiceGroup
+                legend="Catering needed?"
+                name="catering"
+                value={formState.cateringNeeded}
+                onChange={(value) => updateField("cateringNeeded", value)}
+                options={yesNo}
+              />
+              {formState.cateringNeeded === "yes" ? (
+                <TextField label="Catering details" {...field("cateringSpecify")} />
+              ) : null}
+              <ChoiceGroup
+                legend="Security needed?"
+                name="security"
+                value={formState.securityNeeded}
+                onChange={(value) => updateField("securityNeeded", value)}
+                options={yesNo}
+              />
+            </FormSection>
+
+            <FormSection title="5. Authorization">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Requested by" requiredMark {...field("requestedBy")} />
+                <TextField label="Date of request" requiredMark type="date" {...field("dateOfRequest")} />
+              </div>
+              <TextField label="Signature (full name)" {...field("signature")} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Organizer" {...field("organizer")} />
+                <TextField label="Prayer or technical" {...field("prayerTechnical")} />
+                <TextField label="Host" {...field("host")} />
+                <TextField label="Speaker" {...field("speaker")} />
+                <TextField label="Testimony 1" {...field("testimony1")} />
+                <TextField label="Testimony 2" {...field("testimony2")} />
+              </div>
+              <div className="border-t pt-4 text-sm">
+                <p className="font-medium">Speaker attire</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                  <li>At least a polo shirt</li>
+                  <li>A round-neck T-shirt needs a blazer or coat</li>
+                </ul>
+              </div>
+            </FormSection>
+          </div>
         </div>
+
+        <PrintHint />
+        <RecentPrintsTable formType="ER" refreshKey={tracking.printCount} />
       </div>
-    </div>
+
+      {printRoot}
+    </PageShell>
   );
 }
-
-

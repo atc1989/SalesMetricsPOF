@@ -33,6 +33,15 @@ export interface Budget {
   created_by: string;
   created_at?: string;
   updated_at?: string;
+  // Approval history, stamped by updateBudgetStatus.
+  submitted_at?: string | null;
+  approved_at?: string | null;
+  approval_notes?: string | null;
+  rejected_at?: string | null;
+  paid_at?: string | null;
+  payment_reference?: string | null;
+  voided_at?: string | null;
+  void_reason?: string | null;
 }
 
 export interface BudgetBreakdown {

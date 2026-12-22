@@ -1,6 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Alert } from '@/components/arc/alert/alert';
+import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import { MultiSelect } from '@/components/arc/multi-select/multi-select';
+import { SearchField } from '@/components/arc/search-field/search-field';
+import { Skeleton } from '@/components/arc/skeleton/skeleton';
+import { TextMorph } from '@/components/arc/text-morph/text-morph';
+import { DataPanel } from '@/components/layout/DataPanel';
+import { FilterBar, FilterField } from '@/components/layout/FilterBar';
 import { ModifyGgTransNoModal } from '@/components/daily-sales/ModifyGgTransNoModal';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -11,16 +19,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Card } from '@/components/ui/card';
-import { Modal } from '@/components/ui/Modal';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { notify, notifyError, notifySuccess } from '@/lib/notify';
-import { Check, CircleAlert, Download } from 'lucide-react';
+import { Check, CircleAlert, Download, ReceiptText } from 'lucide-react';
 import { formatMemberName, formatPaymentMode, formatPofNumber, formatZeroOne } from '@/lib/dailySalesDisplay';
 import { buildPofPrintHtml, type DailySalesPrintDetail } from '@/lib/print/buildPofPrintHtml';
 import { buildSoaPrintHtml, SOA_PRINT_STYLES } from '@/lib/print/buildSoaPrintHtml';
 import { openPrintWindow } from '@/lib/print/openPrintWindow';
 import type { RecentSale } from '@/types/dailySales';
+import { formatPeso, reportToday } from './reportToday';
 
 type ReportRangeType = 'daily' | 'weekly' | 'monthly' | 'custom';
 
@@ -47,9 +54,11 @@ const toIsoDate = (value: Date) => {
   const day = String(value.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 };
-const reportDateToday = toIsoDate(new Date());
-const formatPeso = (value: number) =>
-  `PHP ${value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+const reportDateToday = reportToday;
+const formatDisplayDate = (value: string) =>
+  value ? new Date(`${value}T00:00:00`).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+// Hides the Arc field's own label: the FilterField label above names the control.
+const HIDE_ARC_LABEL = '[&_label]:sr-only [&>span:first-child]:sr-only';
 
 type ReportsSaleRow = RecentSale & {
   dailySalesIds: number[];
@@ -235,7 +244,6 @@ export function ReportsTab() {
   const [pendingEndDate, setPendingEndDate] = useState(reportDateToday);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPaymentMethods, setSelectedPaymentMethods] = useState<string[]>([]);
-  const [isWarningOpen, setIsWarningOpen] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [selectedModifyRow, setSelectedModifyRow] = useState<{ id: string; dailySalesIds: number[]; pofNumber: string; ggTransNo: string } | null>(null);
   const [isModifyModalOpen, setIsModifyModalOpen] = useState(false);
@@ -250,7 +258,7 @@ export function ReportsTab() {
   const [startDate, setStartDate] = useState(reportDateToday);
   const [endDate, setEndDate] = useState(reportDateToday);
   const [rawRows, setRawRows] = useState<ReportsRawSaleRow[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hasGenerated, setHasGenerated] = useState(false);
 
@@ -403,12 +411,6 @@ export function ReportsTab() {
     return Array.from(options).sort((a, b) => a.localeCompare(b));
   }, [rows]);
 
-  const onTogglePaymentMethod = (method: string) => {
-    setSelectedPaymentMethods((prev) =>
-      prev.includes(method) ? prev.filter((value) => value !== method) : [...prev, method]
-    );
-  };
-
   const totals = useMemo(
     () =>
       filteredRows.reduce(
@@ -424,67 +426,57 @@ export function ReportsTab() {
 
   const dateInputsReadOnly = pendingType !== 'custom';
 
+  const loadReport = async (type: ReportRangeType, from: string, to: string) => {
+    setReportType(type);
+    setStartDate(from);
+    setEndDate(to);
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const mappedRows = await fetchSalesReportRows(from, to);
+      setRawRows(mappedRows);
+    } catch {
+      setErrorMessage('Failed to load sales report.');
+      setRawRows([]);
+    } finally {
+      setHasGenerated(true);
+      setIsLoading(false);
+    }
+  };
+
+  // First load: today's report. Loading starts true, so the effect only sets state from the fetch callbacks.
   useEffect(() => {
-    const loadCurrentDateReport = async () => {
-      setIsLoading(true);
-      setErrorMessage(null);
-
-      try {
-        const mappedRows = await fetchSalesReportRows(reportDateToday, reportDateToday);
-        setRawRows(mappedRows);
+    fetchSalesReportRows(reportDateToday, reportDateToday)
+      .then(setRawRows)
+      .catch(() => setErrorMessage('Failed to load sales report.'))
+      .finally(() => {
         setHasGenerated(true);
-      } catch {
-        setErrorMessage('Failed to load sales report.');
-        setRawRows([]);
-        setHasGenerated(true);
-      } finally {
         setIsLoading(false);
-      }
-    };
-
-    void loadCurrentDateReport();
+      });
   }, []);
 
   const onReportTypeChange = (nextType: ReportRangeType) => {
     setPendingType(nextType);
 
+    // Custom keeps the current dates so they can be adjusted; the other types load right away.
     if (nextType === 'custom') {
-      setPendingStartDate('');
-      setPendingEndDate('');
       return;
     }
 
     const nextRange = calculateRange(nextType, '', '', reportDateToday);
     setPendingStartDate(nextRange.from);
     setPendingEndDate(nextRange.to);
-    setReportType(nextType);
-    setStartDate(nextRange.from);
-    setEndDate(nextRange.to);
+    void loadReport(nextType, nextRange.from, nextRange.to);
   };
 
-  const onGenerateReport = async () => {
-    if (!pendingStartDate || !pendingEndDate) {
-      setIsWarningOpen(true);
+  const onGenerateReport = () => {
+    if (!pendingStartDate || !pendingEndDate || pendingStartDate > pendingEndDate) {
+      notifyError(CircleAlert, 'Pick a From date on or before the To date.');
       return;
     }
 
-    setReportType(pendingType);
-    setStartDate(pendingStartDate);
-    setEndDate(pendingEndDate);
-    setIsLoading(true);
-    setErrorMessage(null);
-
-    try {
-      const mappedRows = await fetchSalesReportRows(pendingStartDate, pendingEndDate);
-      setRawRows(mappedRows);
-      setHasGenerated(true);
-    } catch {
-      setErrorMessage('Failed to load sales report.');
-      setRawRows([]);
-      setHasGenerated(true);
-    } finally {
-      setIsLoading(false);
-    }
+    void loadReport(pendingType, pendingStartDate, pendingEndDate);
   };
 
   const onRowError = (message: string) => notifyError(CircleAlert, message);
@@ -699,193 +691,182 @@ export function ReportsTab() {
     notify(Download, `Exported ${filteredRows.length.toLocaleString()} rows`);
   };
 
-  return (
-    <section id="reports" className="mt-4 space-y-4">
-      <Card className="p-3">
-        <div className="grid gap-2 md:grid-cols-6">
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            <label htmlFor="reportType">Report Type</label>
-            <Select
-              value={pendingType}
-              onValueChange={(value) => onReportTypeChange(value as ReportRangeType)}
-            >
-              <SelectTrigger id="reportType" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="daily">Daily</SelectItem>
-                <SelectItem value="weekly">Weekly</SelectItem>
-                <SelectItem value="monthly">Monthly</SelectItem>
-                <SelectItem value="custom">Custom Range</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            <label htmlFor="startDate">Start Date</label>
-            <DatePicker
-              id="startDate"
-              value={pendingStartDate}
-              onChange={setPendingStartDate}
-              placeholder="Start date"
-              disabled={dateInputsReadOnly}
-            />
-          </div>
-          <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            <label htmlFor="endDate">End Date</label>
-            <DatePicker
-              id="endDate"
-              value={pendingEndDate}
-              onChange={setPendingEndDate}
-              placeholder="End date"
-              disabled={dateInputsReadOnly}
-            />
-          </div>
-          <div className="flex items-end">
-            <Button
-              id="generateReport"
-              className="w-full md:w-auto"
-              onClick={onGenerateReport}
-            >
-              Generate Report
-            </Button>
-          </div>
-          <label className="flex flex-col text-xs font-medium text-muted-foreground">
-            Search
-            <input
-              id="tblSalesReportSearch"
-              type="text"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search table..."
-              className="mt-1 rounded border border-input px-2 py-1 text-sm"
-            />
-          </label>
-          <div className="relative flex flex-col text-xs font-medium text-muted-foreground">
-            <span>Exclude Payment Methods</span>
-            <details className="group mt-1">
-              <summary className="list-none cursor-pointer rounded border border-input bg-card px-2 py-1 text-sm text-muted-foreground">
-                <span className="block">
-                  {selectedPaymentMethods.length === 0
-                    ? 'None excluded'
-                    : `${selectedPaymentMethods.length} excluded`}
-                </span>
-              </summary>
-              <div className="absolute left-0 right-0 top-full z-50 mt-1 space-y-1 rounded border border-input bg-card px-2 py-2 shadow-lg">
-                <div className="flex items-center gap-2 text-[11px]">
-                  <button
-                    type="button"
-                    className="text-blue-600 hover:underline"
-                    onClick={() => setSelectedPaymentMethods(paymentMethodOptions)}
-                  >
-                    Exclude All
-                  </button>
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:underline"
-                    onClick={() => setSelectedPaymentMethods([])}
-                  >
-                    Include All
-                  </button>
-                </div>
-                <div className="max-h-24 space-y-1 overflow-y-auto">
-                  {paymentMethodOptions.map((method) => (
-                    <label key={method} className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-                      <input
-                        type="checkbox"
-                        checked={selectedPaymentMethods.includes(method)}
-                        onChange={() => onTogglePaymentMethod(method)}
-                      />
-                      <span>{formatPaymentMode(method)}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            </details>
-          </div>
-        </div>
-      </Card>
+  const rangeLabel =
+    activeRange.from === activeRange.to
+      ? formatDisplayDate(activeRange.to)
+      : `${formatDisplayDate(activeRange.from)} to ${formatDisplayDate(activeRange.to)}`;
+  const hasFilters = searchQuery.trim().length > 0 || selectedPaymentMethods.length > 0;
 
-      <Card className="overflow-hidden p-0">
-        <div className="flex items-center justify-end px-4 py-3">
-          <Button id="exportSalesReport" size="sm" onClick={onExportCsv}>
+  return (
+    <section id="reports" className="space-y-6">
+      <FilterBar>
+        <FilterField label="Report type" htmlFor="reportType" className="max-w-48">
+          <Select
+            value={pendingType}
+            onValueChange={(value) => onReportTypeChange(value as ReportRangeType)}
+          >
+            <SelectTrigger id="reportType" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="daily">Daily</SelectItem>
+              <SelectItem value="weekly">Weekly</SelectItem>
+              <SelectItem value="monthly">Monthly</SelectItem>
+              <SelectItem value="custom">Custom range</SelectItem>
+            </SelectContent>
+          </Select>
+        </FilterField>
+        <FilterField label="From" htmlFor="startDate" className="max-w-52">
+          <DatePicker
+            id="startDate"
+            value={pendingStartDate}
+            onChange={setPendingStartDate}
+            placeholder="From"
+            disabled={dateInputsReadOnly}
+          />
+        </FilterField>
+        <FilterField label="To" htmlFor="endDate" className="max-w-52">
+          <DatePicker
+            id="endDate"
+            value={pendingEndDate}
+            onChange={setPendingEndDate}
+            placeholder="To"
+            disabled={dateInputsReadOnly}
+          />
+        </FilterField>
+        <Button id="generateReport" onClick={onGenerateReport} disabled={isLoading}>
+          <TextMorph>{isLoading ? 'Generating' : 'Generate report'}</TextMorph>
+        </Button>
+        <FilterField label="Search" htmlFor="tblSalesReportSearch" className={HIDE_ARC_LABEL}>
+          <SearchField
+            id="tblSalesReportSearch"
+            label="Search"
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            placeholder="POF, member, trans no."
+          />
+        </FilterField>
+        <FilterField label="Excluded payment methods">
+          <MultiSelect
+            label="Excluded payment methods"
+            className={HIDE_ARC_LABEL}
+            value={selectedPaymentMethods}
+            onValueChange={setSelectedPaymentMethods}
+            placeholder="None excluded"
+            options={paymentMethodOptions.map((method) => ({ value: method, label: formatPaymentMode(method) }))}
+          />
+        </FilterField>
+      </FilterBar>
+
+      {errorMessage ? (
+        <Alert tone="danger" title="Could not load the sales report">
+          {errorMessage} Check the dates and generate the report again.
+        </Alert>
+      ) : null}
+
+      <DataPanel
+        title="POFs"
+        description={`${filteredRows.length.toLocaleString('en-PH')} POF${filteredRows.length === 1 ? '' : 's'} · ${rangeLabel}`}
+        actions={
+          <Button id="exportSalesReport" variant="outline" onClick={onExportCsv} disabled={filteredRows.length === 0}>
+            <Download />
             Excel
           </Button>
-        </div>
-        {isLoading ? <p className="px-4 pb-2 text-xs text-muted-foreground">Loading sales report...</p> : null}
-        {errorMessage ? <p className="px-4 pb-2 text-xs text-amber-500">{errorMessage}</p> : null}
-        {!isLoading && !errorMessage && hasGenerated && filteredRows.length === 0 ? (
-          <p className="px-4 pb-2 text-xs text-muted-foreground">No results for selected date range</p>
-        ) : null}
-        <div className="app-table-scroll">
-          <table id="tblSalesReport" className="min-w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2">Date</th>
-                <th className="px-3 py-2">POF Number</th>
-                <th className="px-3 py-2">GG Trans No.</th>
-                <th className="px-3 py-2">Total Sales</th>
-                <th className="px-3 py-2">Mode of Payment</th>
-                <th className="px-3 py-2">Total Bottles</th>
-                <th className="px-3 py-2">Total Blisters</th>
-                <th className="px-3 py-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.length === 0 ? (
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-1 text-sm tabular-nums">
+            <span className="text-muted-foreground">
+              Bottles <span className="font-medium text-foreground">{totals.totalBottles.toLocaleString('en-PH')}</span>
+            </span>
+            <span className="text-muted-foreground">
+              Blisters <span className="font-medium text-foreground">{totals.totalBlisters.toLocaleString('en-PH')}</span>
+            </span>
+            <span className="text-muted-foreground">
+              Total <span className="font-medium text-foreground">{formatPeso(totals.totalSales)}</span>
+            </span>
+          </div>
+        }
+      >
+        {isLoading ? (
+          <div className="p-5">
+            <Skeleton lines={5} label="Loading sales report" />
+          </div>
+        ) : filteredRows.length === 0 ? (
+          <EmptyState
+            icon={<ReceiptText size={24} />}
+            title={hasFilters && hasGenerated && rows.length > 0 ? 'No POFs match these filters' : 'No sales in this range'}
+            description={
+              hasFilters && rows.length > 0
+                ? 'Clear the search or the excluded payment methods.'
+                : 'Pick Weekly or Monthly, or a custom range, then generate the report.'
+            }
+            action={
+              hasFilters && rows.length > 0 ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedPaymentMethods([]);
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="app-table-scroll">
+            <table id="tblSalesReport" className="min-w-full text-sm">
+              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
                 <tr>
-                  <td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">
-                    No report rows found for the selected filters.
-                  </td>
+                  <th className="px-4 py-2.5 font-medium">Date</th>
+                  <th className="px-4 py-2.5 font-medium">POF number</th>
+                  <th className="px-4 py-2.5 font-medium">Member</th>
+                  <th className="px-4 py-2.5 font-medium">GG trans no.</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Total sales</th>
+                  <th className="px-4 py-2.5 font-medium">Payment</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Bottles</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Blisters</th>
+                  <th className="px-4 py-2.5">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              ) : (
-                filteredRows.map((row) => (
-                  <tr key={row.id} className="border-t border-border">
-                    <td className="px-3 py-2">{row.date}</td>
-                    <td className="px-3 py-2">{row.pofNumber}</td>
-                    <td className="px-3 py-2">{row.ggTransNo}</td>
-                    <td className="px-3 py-2">{formatPeso(row.sales)}</td>
-                    <td className="px-3 py-2">{row.paymentModes.map(formatPaymentMode).join(", ") || "CASH"}</td>
-                    <td className="px-3 py-2">{row.bottles}</td>
-                    <td className="px-3 py-2">{row.blisters}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex items-center gap-2">
-                        <Button size="sm" variant="secondary" onClick={() => onOpenModifyGgTransNo(row)}>
-                          Trans No.
+              </thead>
+              <tbody>
+                {filteredRows.map((row) => (
+                  <tr key={row.id} className="border-t border-border transition-colors hover:bg-muted/40">
+                    <td className="whitespace-nowrap px-4 py-2 tabular-nums">{formatDisplayDate(row.date)}</td>
+                    <td className="whitespace-nowrap px-4 py-2 font-medium tabular-nums">{row.pofNumber}</td>
+                    <td className="px-4 py-2">{row.memberName}</td>
+                    <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">{row.ggTransNo}</td>
+                    <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums">{formatPeso(row.sales)}</td>
+                    <td className="px-4 py-2">{row.paymentModes.map(formatPaymentMode).join(', ') || 'CASH'}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{row.bottles}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{row.blisters}</td>
+                    <td className="px-4 py-2">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button size="sm" variant="ghost" onClick={() => onOpenModifyGgTransNo(row)}>
+                          Trans no.
                         </Button>
-                        <Button size="sm" variant="secondary" onClick={() => onPrintRow(row)}>
+                        <Button size="sm" variant="ghost" onClick={() => onPrintRow(row)}>
                           Print
                         </Button>
-                        <Button size="sm" variant="secondary" onClick={() => onPrintSoaRow(row)}>
+                        <Button size="sm" variant="ghost" onClick={() => onPrintSoaRow(row)}>
                           SOA
                         </Button>
-                        <Button size="sm" variant="destructive" onClick={() => onOpenRemoveRow(row)}>
+                        <Button size="sm" variant="ghost" onClick={() => onOpenRemoveRow(row)}>
                           Remove
                         </Button>
                       </div>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-border bg-muted/50 font-semibold text-muted-foreground">
-                <td className="px-3 py-2" colSpan={3}>
-                  Total:
-                </td>
-                <td className="px-3 py-2">{formatPeso(totals.totalSales)}</td>
-                <td className="px-3 py-2" />
-                <td className="px-3 py-2">{totals.totalBottles}</td>
-                <td className="px-3 py-2">{totals.totalBlisters}</td>
-                <td className="px-3 py-2" />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Card>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DataPanel>
 
-      <Modal isOpen={isWarningOpen} title="Warning!" onClose={() => setIsWarningOpen(false)}>
-        Please input valid date.
-      </Modal>
       <ModifyGgTransNoModal
         isOpen={isModifyModalOpen}
         row={selectedModifyRow}

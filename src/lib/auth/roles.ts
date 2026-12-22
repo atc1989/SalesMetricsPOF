@@ -37,6 +37,7 @@ const ROLE_API_PREFIXES: Record<AppRole, string[]> = {
     "/api/cash-on-hand",
     "/api/daily-sales",
     "/api/dashboard",
+    "/api/encoder",
     "/api/inventory-movement",
     "/api/reports",
     "/api/sales",

@@ -7,7 +7,10 @@ import type { ServiceError } from "@/services/budget.service";
 import { listVendors } from "@/services/vendors.service";
 import type { PaymentMethod, PriorityLevel, Vendor } from "@/types/billing";
 
+import { InViewTitle } from "@/components/arc/in-view-title/in-view-title";
+import { TextMorph } from "@/components/arc/text-morph/text-morph";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   Field,
   FieldDescription,
@@ -100,32 +103,24 @@ export const toBreakdownPayload = (breakdowns: PaymentBreakdown[]) =>
 export function useVendorPicker() {
   const [vendorInput, setVendorInput] = useState("");
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
-  const [vendorOptions, setVendorOptions] = useState<Vendor[]>([]);
-  const [isVendorLoading, setIsVendorLoading] = useState(false);
+  // Matches tagged with the query they answer; loading until they match what is typed.
+  const [matches, setMatches] = useState<{ query: string; vendors: Vendor[] }>({ query: "", vendors: [] });
   const [showVendorMenu, setShowVendorMenu] = useState(false);
   const vendorBoxRef = useRef<HTMLDivElement | null>(null);
+  const query = vendorInput.trim();
+  const vendorOptions = query ? matches.vendors : [];
+  const isVendorLoading = query !== "" && matches.query !== query;
 
   useEffect(() => {
+    if (!query) return;
     let isMounted = true;
-    if (!vendorInput.trim()) {
-      setVendorOptions([]);
-      return;
-    }
-    setIsVendorLoading(true);
-    listVendors(vendorInput)
-      .then((result) => {
-        if (!isMounted) return;
-        if (result.error) setVendorOptions([]);
-        else setVendorOptions(result.data);
-      })
-      .finally(() => {
-        if (!isMounted) return;
-        setIsVendorLoading(false);
-      });
+    listVendors(query).then((result) => {
+      if (isMounted) setMatches({ query, vendors: result.error ? [] : result.data });
+    });
     return () => {
       isMounted = false;
     };
-  }, [vendorInput]);
+  }, [query]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -143,7 +138,6 @@ export function useVendorPicker() {
     selectedVendor,
     setSelectedVendor,
     vendorOptions,
-    setVendorOptions,
     isVendorLoading,
     showVendorMenu,
     setShowVendorMenu,
@@ -164,7 +158,6 @@ export function VendorField({
     selectedVendor,
     setSelectedVendor,
     vendorOptions,
-    setVendorOptions,
     isVendorLoading,
     showVendorMenu,
     setShowVendorMenu,
@@ -174,7 +167,7 @@ export function VendorField({
   return (
     <Field>
       <FieldLabel htmlFor="vendor">
-        Vendor / Payee<span className="text-destructive"> *</span>
+        Vendor<span className="text-destructive"> *</span>
       </FieldLabel>
       <div ref={vendorBoxRef} className="relative">
         <Input
@@ -199,7 +192,6 @@ export function VendorField({
                 onClick={() => {
                   setSelectedVendor(vendor);
                   setVendorInput(vendor.name);
-                  setVendorOptions([]);
                   setShowVendorMenu(false);
                 }}
                 className="w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground"
@@ -226,7 +218,7 @@ export function PriorityField({
 }) {
   return (
     <Field>
-      <FieldLabel>Priority Level</FieldLabel>
+      <FieldLabel>Priority</FieldLabel>
       <ToggleGroup
         type="single"
         variant="outline"
@@ -403,10 +395,10 @@ export function BreakdownEditor({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-48">Payment Method</TableHead>
+              <TableHead className="w-48">Method</TableHead>
               <TableHead className="w-40">Category</TableHead>
               <TableHead>Description</TableHead>
-              <TableHead className="w-40 text-right">Amount (PHP)</TableHead>
+              <TableHead className="w-40 text-right">Amount (₱)</TableHead>
               <TableHead className="w-12"></TableHead>
             </TableRow>
           </TableHeader>
@@ -495,7 +487,7 @@ export function BreakdownEditor({
                       <FieldGroup>
                         <div className="grid grid-cols-1 gap-4 px-2 py-2 md:grid-cols-3">
                           <Field>
-                            <FieldLabel>Bank Name</FieldLabel>
+                            <FieldLabel>Bank</FieldLabel>
                             <Input
                               value={breakdown.bank_name}
                               onChange={(e) =>
@@ -509,7 +501,7 @@ export function BreakdownEditor({
                             />
                           </Field>
                           <Field>
-                            <FieldLabel>Account Holder</FieldLabel>
+                            <FieldLabel>Account holder</FieldLabel>
                             <Input
                               value={breakdown.bank_account_name}
                               onChange={(e) =>
@@ -523,7 +515,7 @@ export function BreakdownEditor({
                             />
                           </Field>
                           <Field>
-                            <FieldLabel>Account Number</FieldLabel>
+                            <FieldLabel>Account number</FieldLabel>
                             <Input
                               value={breakdown.bank_account_no}
                               onChange={(e) =>
@@ -549,22 +541,20 @@ export function BreakdownEditor({
 
       <Button type="button" variant="outline" size="sm" onClick={addBreakdownLine}>
         <Plus data-icon="inline-start" />
-        Add Breakdown Line
+        Add line
       </Button>
 
       <Separator />
 
-      <div className="flex justify-end">
-        <div className="text-right">
-          <div className="text-xs text-muted-foreground">Total Amount</div>
-          <div className="text-2xl font-semibold tabular-nums">
-            ₱
-            {totalAmount.toLocaleString("en-PH", {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })}
-          </div>
-        </div>
+      <div className="flex items-baseline justify-end gap-3">
+        <span className="text-sm text-muted-foreground">Total</span>
+        {/* The total morphs digit by digit as lines change. */}
+        <TextMorph className="text-2xl font-medium tabular-nums">
+          {`₱${totalAmount.toLocaleString("en-PH", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}`}
+        </TextMorph>
       </div>
     </>
   );
@@ -580,7 +570,7 @@ export function ReasonField({
   return (
     <FieldGroup>
       <Field>
-        <FieldLabel htmlFor="reason">Reason / Remarks</FieldLabel>
+        <FieldLabel htmlFor="reason">Reason for payment</FieldLabel>
         <Textarea
           id="reason"
           value={value}
@@ -591,6 +581,27 @@ export function ReasonField({
         <FieldDescription>Optional. Visible on the printed receipt.</FieldDescription>
       </Field>
     </FieldGroup>
+  );
+}
+
+/** One titled block of the create and edit forms. The heading reveals as it scrolls into view. */
+export function FormSection({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className="gap-5 p-5">
+      <div className="space-y-1">
+        <InViewTitle text={title} as="h2" className="text-base font-medium" />
+        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+      </div>
+      {children}
+    </Card>
   );
 }
 
